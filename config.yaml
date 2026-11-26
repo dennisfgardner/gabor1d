@@ -7,7 +7,10 @@ modulation_type: qpsk     # which signal the I/Q capture contains (see README ta
 sample_rate: 1000000      # Hz
 bandwidth: 100000         # Hz, signal bandwidth requested from TorchSig
 num_samples: 4096         # capture length in samples
-seed: 1234                # same seed -> bit-identical I/Q capture
+seed: 1234                # same seed -> bit-identical I/Q capture (signal and noise)
+snr_db: null              # null = no noise (clean signal); a number adds our own white
+                          # Gaussian noise at that total-power SNR in dB.
+                          # SNR <= 20 dB is labeled a noisy capture (it still runs).
 
 # Pulse shaping, constellation types only (PSK, QAM, ASK/OOK); ignored for
 # FSK, OFDM, AM and LFM pulse.

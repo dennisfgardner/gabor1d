@@ -41,6 +41,14 @@ def apply_gabor_bank(iq: np.ndarray, bank: GaborFilterBank) -> np.ndarray:
     return responses
 
 
+def capture_label(meta: dict) -> str:
+    """Short description of an I/Q capture for plot titles, e.g. "qpsk, noisy capture, SNR 10 dB"."""
+    parts = [meta["modulation_type"], meta["label"]]
+    if meta["snr_db"] is not None:
+        parts.append(f"SNR {meta['snr_db']:g} dB")
+    return ", ".join(parts)
+
+
 def load_config(path):
     """Read the YAML config file into a dict."""
     import yaml
@@ -66,14 +74,16 @@ def run(config: dict, output_root="outputs"):
         alpha_rolloff=config["alpha_rolloff"],
         pulse_width_us=config["pulse_width_us"],
         pri_us=config["pri_us"],
+        snr_db=config.get("snr_db"),
     )
     name = meta["modulation_type"]
+    label = capture_label(meta)
 
     fb = config["filter_bank"]
     bank = gabor_filter_bank(num_filters=fb["num_filters"], sigma=fb["sigma"], k=fb["k"])
     responses = apply_gabor_bank(iq, bank)
 
-    figures = {"gabor_scalogram": plot_utils.plot_gabor_scalogram(responses, bank, sample_rate)}
+    figures = {"gabor_scalogram": plot_utils.plot_gabor_scalogram(responses, bank, sample_rate, label)}
 
     if config.get("save_plots", False):
         out_dir = Path(output_root) / name

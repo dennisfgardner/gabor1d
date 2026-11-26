@@ -88,6 +88,10 @@ a blurry slope; a large sigma gives a sharp sloped line but smeared starts and e
 import copy
 
 import numpy as np
+
+CLEAN_SNR_THRESHOLD_DB = 20.0
+CLEAN_LABEL = "clean signal"
+NOISY_LABEL = "noisy capture"
 from torchsig.datasets.datasets import TorchSigIterableDataset
 from torchsig.signals.builder import BaseSignalGenerator
 from torchsig.signals.builders.chirp import chirp
@@ -326,6 +330,7 @@ def generate_iq_capture(
     alpha_rolloff: float = 0.35,
     pulse_width_us: float = 256.0,
     pri_us: float = 1024.0,
+    snr_db: float | None = None,
 ):
     """Generate one I/Q capture and the metadata that describes it.
 
@@ -340,10 +345,15 @@ def generate_iq_capture(
         alpha_rolloff: SRRC rolloff in (0, 1); ignored for rectangular.
         pulse_width_us: LFM pulse width in microseconds (lfm-pulse only).
         pri_us: LFM pulse repetition interval in microseconds (lfm-pulse only).
+        snr_db: None for no noise, or the total-power SNR in dB at which to add
+            complex white Gaussian noise. A capture is labeled a clean signal if
+            there is no noise or SNR > 20 dB, otherwise a noisy capture.
 
     Returns:
-        (iq, metadata): `iq` is a complex128 array of `num_samples` samples with
-        unit average power; `metadata` is a dict of our own values.
+        (iq, metadata): `iq` is a complex128 array of `num_samples` samples; the
+        clean signal has unit average power (noise, if any, is added on top);
+        `metadata` is a dict of our own values, with TorchSig's under
+        `torchsig_estimated_*` keys.
     """
     entry = _check_modulation_type(modulation_type)
     if pulse_shape not in ("srrc", "rectangular"):
@@ -374,6 +384,22 @@ def generate_iq_capture(
     raw_power = float(np.mean(np.abs(clean) ** 2))
     iq = clean / np.sqrt(raw_power)
 
+    if snr_db is not None:
+        # Our own noise, added after normalization. SNR here is total-power
+        # SNR: signal power / noise power over the whole capture. The signal
+        # has unit power, so the noise power is 10^(-SNR/10), split equally
+        # between I and Q. We never use TorchSig's SNR, which is measured
+        # against the peak spectral bin and reads ~13 dB higher for the same
+        # noise. Seeded from the same seed, so noisy captures are reproducible.
+        noise_power = 10 ** (-snr_db / 10)
+        rng = np.random.default_rng(seed)
+        noise = rng.standard_normal(num_samples) + 1j * rng.standard_normal(num_samples)
+        iq = iq + np.sqrt(noise_power / 2) * noise
+
+    # No channel effects or hardware impairments are ever applied, so the label
+    # depends on noise alone.
+    is_clean = snr_db is None or snr_db > CLEAN_SNR_THRESHOLD_DB
+
     metadata = {
         "modulation_type": modulation_type,
         "sample_rate": sample_rate,
@@ -381,6 +407,8 @@ def generate_iq_capture(
         "num_samples": num_samples,
         "raw_power": raw_power,
         "seed": seed,
+        "snr_db": snr_db,
+        "label": CLEAN_LABEL if is_clean else NOISY_LABEL,
         "pulse_shape": pulse_shape,
         "alpha_rolloff": alpha,
         **_symbol_metadata(modulation_type, sample_rate, bandwidth, component),

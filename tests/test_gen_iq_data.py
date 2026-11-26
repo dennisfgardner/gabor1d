@@ -288,3 +288,45 @@ def test_lfm_pulse_is_deterministic(lfm_pulse):
     iq, _ = lfm_pulse
     iq_other, _ = capture(modulation_type="lfm-pulse", pulse_width_us=256, pri_us=1024, seed=99)
     assert np.array_equal(iq, iq_other)
+
+
+@pytest.mark.parametrize("snr_db", [30.0, 10.0, 0.0])
+def test_added_noise_has_the_requested_total_power_snr(snr_db):
+    # Our SNR is total signal power / total noise power over the whole I/Q
+    # capture (not TorchSig's peak-spectral-bin SNR). The clean signal has unit
+    # power, so noise power = 10^(-SNR/10). Subtracting the clean capture from
+    # the noisy one leaves exactly the noise we added, so we can measure it.
+    clean, _ = capture()
+    noisy, meta = capture(snr_db=snr_db)
+    noise = noisy - clean
+    measured_snr_db = 10 * np.log10(np.mean(np.abs(clean) ** 2) / np.mean(np.abs(noise) ** 2))
+    assert measured_snr_db == pytest.approx(snr_db, abs=0.3)
+    assert meta["snr_db"] == snr_db
+
+
+@pytest.mark.parametrize(
+    "snr_db, label",
+    [(None, "clean signal"), (30.0, "clean signal"), (20.0, "noisy capture"), (10.0, "noisy capture")],
+)
+def test_clean_or_noisy_label(snr_db, label):
+    # Glossary: a clean signal has no channel effects, no hardware impairments
+    # (none are ever applied here) and either no noise or SNR above 20 dB.
+    # Exactly 20 dB or below is a noisy capture: still valid, just labeled.
+    _, meta = capture(snr_db=snr_db)
+    assert meta["label"] == label
+
+
+def test_no_snr_means_no_noise(qpsk):
+    # snr_db = None (YAML null) adds nothing: the capture stays exactly clean.
+    iq, meta = qpsk
+    assert meta["snr_db"] is None
+    assert np.mean(np.abs(iq) ** 2) == pytest.approx(1.0, rel=1e-9)
+
+
+def test_noise_is_seeded():
+    # The noise comes from the same seed, so noisy captures are reproducible too.
+    a, _ = capture(snr_db=10.0)
+    b, _ = capture(snr_db=10.0)
+    c, _ = capture(snr_db=10.0, seed=99)
+    assert np.array_equal(a, b)
+    assert not np.allclose(a, c)
