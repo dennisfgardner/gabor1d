@@ -53,11 +53,17 @@ def run(config: dict, output_root="outputs"):
     """Run the experiment described by `config`; return {plot name: Figure}."""
     import plot_utils
     from gen_1d_gabor import gabor_filter_bank
+    from gen_iq_data import generate_iq_capture
 
     sample_rate = config["sample_rate"]
-    n = np.arange(config["num_samples"])
-    iq = np.exp(2j * np.pi * (config["tone_freq_hz"] / sample_rate) * n)
-    name = "tone"
+    iq, meta = generate_iq_capture(
+        modulation_type=config["modulation_type"],
+        sample_rate=sample_rate,
+        bandwidth=config["bandwidth"],
+        num_samples=config["num_samples"],
+        seed=config["seed"],
+    )
+    name = meta["modulation_type"]
 
     fb = config["filter_bank"]
     bank = gabor_filter_bank(num_filters=fb["num_filters"], sigma=fb["sigma"], k=fb["k"])
