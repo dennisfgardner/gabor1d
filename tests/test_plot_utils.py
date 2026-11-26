@@ -131,3 +131,16 @@ def test_gabor_spectrum_plot_returns_a_figure(small_capture, small_bank):
     responses = apply_gabor_bank(small_capture, small_bank)
     fig = plot_utils.plot_gabor_spectrum(small_capture, responses, small_bank, SAMPLE_RATE, label="x")
     assert isinstance(fig, Figure)
+
+
+def test_magnitude_traces_returns_a_figure(small_capture, small_bank):
+    responses = apply_gabor_bank(small_capture, small_bank)
+    fig = plot_utils.plot_magnitude_traces(responses, small_bank, [4, 5, 7], SAMPLE_RATE, label="x")
+    assert isinstance(fig, Figure)
+
+
+@pytest.mark.parametrize("samples_per_symbol", [10.0, None])
+def test_f0_zero_constellation_returns_a_figure(small_capture, small_bank, samples_per_symbol):
+    responses = apply_gabor_bank(small_capture, small_bank)
+    fig = plot_utils.plot_f0_zero_constellation(responses, small_bank, SAMPLE_RATE, samples_per_symbol, label="x")
+    assert isinstance(fig, Figure)

@@ -44,5 +44,7 @@ plots:                    # true/false toggles each plot
   bank_overlay: true      # every filter's |frequency response| on one axis
   gabor_scalogram: true   # |Gabor response| as time x center-frequency image
   gabor_spectrum: true    # time-averaged Gabor response power vs FFT power spectrum
+  magnitude_traces: true  # |Gabor response(t)| for the chosen filters
+  f0_zero_constellation: true  # constellation of the f0 = 0 response (Gaussian low-pass)
 show_plots: true          # open every plot window together at the end
 save_plots: false         # write PNGs to outputs/<modulation_type>/

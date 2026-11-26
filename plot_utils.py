@@ -311,7 +311,7 @@ def plot_constellation(
     LFM pulse (the point just rotates), a Gaussian-looking cloud for OFDM, and
     a smear along the carrier direction for AM.
     """
-    fig, ax = plt.subplots(figsize=(6.5, 6.5), layout="constrained")
+    fig, ax = plt.subplots(figsize=(7, 7), layout="constrained")
     ax.plot(iq.real, iq.imag, ".", ms=2, alpha=0.15, color="C0", label="every sample")
     if samples_per_symbol:
         offset = find_symbol_timing_offset(iq, samples_per_symbol)
@@ -386,3 +386,86 @@ def plot_gabor_spectrum(
     _add_freq_khz_axis(ax, sample_rate)
     ax.set_title(_title("Gabor spectrum vs FFT spectrum", label))
     return fig
+
+
+def plot_magnitude_traces(
+    responses: np.ndarray,
+    bank: GaborFilterBank,
+    indices,
+    sample_rate: float,
+    label: str | None = None,
+):
+    """|Gabor response(t)| for a few chosen filters, one panel each.
+
+    These are single rows of the Gabor scalogram drawn as lines, so you can
+    read exact values that the scalogram's colours hide. By default the
+    filters are the ones nearest 0 Hz (center of the signal), nearest the
+    upper band edge (+bandwidth/2) and one well out of band:
+
+    - Near 0 Hz the magnitude is large and fluctuates as symbols go by: the
+      Gabor response follows the signal's local energy near that frequency,
+      smoothed over ~sigma samples.
+    - At the band edge it is smaller and dips more often.
+    - Well out of band it is near zero for SRRC pulses, but clearly non-zero
+      for rectangular pulses (their sidelobes) or with noise.
+
+    Grey-shaded regions at each end are edge regions: within ceil(k sigma)
+    samples of the ends the filter overlaps the zero padding outside the
+    capture, so the magnitude rolls off artificially.
+    """
+    indices = list(indices)
+    num_samples = responses.shape[1]
+    n = np.arange(num_samples)
+    fig, axes = plt.subplots(len(indices), 1, figsize=(11, 2.4 * len(indices)), sharex=True, layout="constrained", squeeze=False)
+    for ax, i in zip(axes[:, 0], indices):
+        f0 = bank.center_freqs[i]
+        ax.plot(n, np.abs(responses[i]), lw=0.8)
+        _shade_edges(ax, num_samples, int(bank.half_lengths[i]))
+        ax.set_ylabel("|Gabor response|")
+        ax.set_title(f"filter {i}: f0 = {f0:+.4f} cycles/sample ({f0 * sample_rate / 1e3:+.1f} kHz)", fontsize=9)
+        ax.set_ylim(bottom=0)
+    axes[0, 0].set_xlim(0, num_samples - 1)
+    _add_time_us_axis(axes[0, 0], sample_rate)
+    axes[-1, 0].set_xlabel("time (samples)")
+    fig.suptitle(_title("Gabor response magnitude traces (shaded: edge regions)", label))
+    return fig
+
+
+def plot_f0_zero_constellation(
+    responses: np.ndarray,
+    bank: GaborFilterBank,
+    sample_rate: float,
+    samples_per_symbol: float | None = None,
+    label: str | None = None,
+):
+    """Constellation of the Gabor response of the filter nearest f0 = 0.
+
+    At f0 = 0 a Gabor filter has no oscillation: it is just a Gaussian, i.e.
+    a Gaussian low-pass filter. Its Gabor response is a smoothed copy of the
+    I/Q capture, so its constellation can be compared directly with the
+    capture's own (shown in the same way: every sample faint, symbol instants
+    highlighted for PSK/QAM/ASK/OOK). The response is scaled to unit average
+    power so only the shape changes.
+
+    What to look for: smoothing over ~sigma samples blends each symbol with its
+    neighbours, which is inter-symbol interference (ISI). When sigma is small
+    compared with the samples per symbol (10 at the defaults), the symbol
+    clusters stay recognisable. As sigma grows past a symbol period, they smear
+    into each other and finally collapse into a blob near the origin: the filter
+    passes only the slowly varying average of many symbols. Try sigma = 2, 8,
+    16 and 64. Edge regions are excluded.
+    """
+    i = bank.nearest_index(0.0)
+    half = int(bank.half_lengths[i])
+    response = responses[i]
+    if response.size > 2 * half + 1:
+        response = response[half : response.size - half]
+    response = response / np.sqrt(np.mean(np.abs(response) ** 2))
+    f0, sigma = bank.center_freqs[i], bank.sigmas[i]
+    return plot_constellation(
+        response,
+        sample_rate,
+        samples_per_symbol,
+        label,
+        title=f"f0 = {f0:+.3f} Gabor response, σ = {sigma:g}",
+    )

@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from gen_1d_gabor import gabor_filter_bank
-from main import apply_gabor_bank
+from main import apply_gabor_bank, default_chosen_filters
 
 
 def complex_tone(f0, num_samples=4096):
@@ -90,3 +90,20 @@ def test_constant_q_responses_are_same_length_as_the_input():
     responses = apply_gabor_bank(iq, bank)
     assert responses.shape == (16, 2048)
     assert np.argmax(np.abs(responses).mean(axis=1)) == bank.nearest_index(0.25)
+
+
+def test_default_chosen_filters_span_center_band_edge_and_out_of_band():
+    # With 32 filters spaced 1/32 = 0.03125 cycles/sample apart and a 100 kHz
+    # signal at 1 MHz (B = 0.1 cycles/sample, occupying about [-0.05, 0.05]):
+    #   nearest 0          -> f0 = 0        -> index 16
+    #   nearest +B/2=0.05  -> f0 = 0.0625   -> index 18  (0.03125 is farther)
+    #   nearest 1.5B=0.15  -> f0 = 0.15625  -> index 21  (well out of band)
+    bank = gabor_filter_bank(num_filters=32, sigma=16, k=4)
+    assert default_chosen_filters(bank, bandwidth=100e3, sample_rate=1e6) == [16, 18, 21]
+
+
+def test_default_chosen_filters_drop_duplicates_in_a_small_bank():
+    # With only 2 filters (f0 = -0.5 and 0) the targets collapse: 0 and 0.05
+    # both pick the f0 = 0 filter; it is listed once.
+    bank = gabor_filter_bank(num_filters=2, sigma=16, k=4)
+    assert default_chosen_filters(bank, bandwidth=100e3, sample_rate=1e6) == [1]

@@ -120,6 +120,10 @@ def run(config: dict, output_root="outputs"):
         "bank_overlay": lambda: plot_utils.plot_bank_overlay(bank, sample_rate),
         "gabor_scalogram": lambda: plot_utils.plot_gabor_scalogram(responses, bank, sample_rate, label),
         "gabor_spectrum": lambda: plot_utils.plot_gabor_spectrum(iq, responses, bank, sample_rate, label),
+        "magnitude_traces": lambda: plot_utils.plot_magnitude_traces(responses, bank, chosen, sample_rate, label),
+        "f0_zero_constellation": lambda: plot_utils.plot_f0_zero_constellation(
+            responses, bank, sample_rate, symbol_spacing, label
+        ),
     }
     toggles = config.get("plots", {})
     figures = {name: build() for name, build in plot_builders.items() if toggles.get(name, True)}
