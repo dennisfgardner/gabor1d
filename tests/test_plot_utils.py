@@ -66,3 +66,48 @@ def test_bank_overlay_handles_constant_q():
 def test_iq_time_series_returns_a_figure(small_capture):
     fig = plot_utils.plot_iq_time_series(small_capture, SAMPLE_RATE, label="qpsk, noisy capture")
     assert isinstance(fig, Figure)
+
+
+def raised_cosine_qpsk(samples_per_symbol, delay, num_symbols=400, beta=0.35, seed=0):
+    """QPSK with raised-cosine pulses, symbol k centered at delay + k * samples_per_symbol.
+
+    A raised-cosine pulse is a Nyquist pulse: zero at every other symbol
+    instant, so sampling exactly at the symbol instants returns the clean
+    constellation points (no inter-symbol interference). Off those instants,
+    neighbouring symbols leak in and the points smear.
+    """
+    rng = np.random.default_rng(seed)
+    symbols = (rng.choice([-1, 1], num_symbols) + 1j * rng.choice([-1, 1], num_symbols)) / np.sqrt(2)
+    n = np.arange(int(num_symbols * samples_per_symbol))
+    x = np.zeros(n.size, dtype=complex)
+    for k, s in enumerate(symbols):
+        t = (n - delay - k * samples_per_symbol) / samples_per_symbol
+        denom = 1 - (2 * beta * t) ** 2
+        safe = np.where(np.abs(denom) < 1e-8, 1.0, denom)
+        pulse = np.where(np.abs(denom) < 1e-8, np.pi / 4 * np.sinc(1 / (2 * beta)), np.sinc(t) * np.cos(np.pi * beta * t) / safe)
+        x += s * pulse
+    return x
+
+
+@pytest.mark.parametrize("samples_per_symbol, delay", [(8, 3.0), (10, 0.0), (7.5, 2.0), (10, 6.5)])
+def test_timing_offset_search_finds_the_true_symbol_instants(samples_per_symbol, delay):
+    # Timing recovery: a receiver does not know where in each symbol period
+    # the symbol instants fall. Trying every offset within one symbol and
+    # keeping the one where the sampled points cluster tightest recovers them.
+    # Samples per symbol may be fractional (7.5): offsets are then resolved
+    # between samples by interpolation.
+    iq = raised_cosine_qpsk(samples_per_symbol, delay)
+    offset = plot_utils.find_symbol_timing_offset(iq, samples_per_symbol)
+    error = (offset - delay + samples_per_symbol / 2) % samples_per_symbol - samples_per_symbol / 2
+    assert abs(error) <= 0.3
+
+
+def test_constellation_returns_a_figure(small_capture):
+    fig = plot_utils.plot_constellation(small_capture, SAMPLE_RATE, samples_per_symbol=10.0, label="qpsk, clean signal")
+    assert isinstance(fig, Figure)
+
+
+def test_constellation_without_symbol_instants_returns_a_figure(small_capture):
+    # FSK, OFDM, AM and LFM pulse have no discrete constellation points.
+    fig = plot_utils.plot_constellation(small_capture, SAMPLE_RATE, samples_per_symbol=None)
+    assert isinstance(fig, Figure)

@@ -242,3 +242,86 @@ def plot_iq_time_series(iq: np.ndarray, sample_rate: float, label: str | None = 
     ax_mag.set_xlabel("time (samples)")
     ax_mag.set_xlim(0, iq.size - 1)
     return fig
+
+
+def _sample_at(iq: np.ndarray, times: np.ndarray) -> np.ndarray:
+    """Values of iq at (possibly fractional) sample times, by linear interpolation."""
+    n = np.arange(iq.size)
+    return np.interp(times, n, iq.real) + 1j * np.interp(times, n, iq.imag)
+
+
+def _symbol_times(num_samples: int, samples_per_symbol: float, offset: float) -> np.ndarray:
+    return np.arange(offset, num_samples - 1, samples_per_symbol)
+
+
+def find_symbol_timing_offset(iq: np.ndarray, samples_per_symbol: float) -> float:
+    """The timing offset in [0, samples_per_symbol) of the symbol instants.
+
+    This is a simple form of what a receiver's timing recovery does. Symbol
+    instants fall every `samples_per_symbol` samples (possibly fractional), but
+    pulse-shaping filters and resampling delay the signal by an unknown amount,
+    so the first instant is not at sample 0.
+
+    Between symbol instants the pulse-shaped waveform is a blend of
+    neighbouring symbols and is pulled in toward the origin; at the symbol
+    instants it reaches out to the constellation points, where the clusters are
+    tightest and the "eye" is most open. So the instantaneous power |x[n]|^2
+    rises and falls once per symbol, peaking at the symbol instants. The
+    Oerder & Meyr estimator finds that peak from the phase of the power's
+    component at the symbol rate:
+
+        offset = -(samples_per_symbol / 2 pi) * angle( sum_n |x[n]|^2 exp(-j 2 pi n / samples_per_symbol) )
+
+    It needs no knowledge of the constellation (BPSK, QPSK, QAM and OOK alike),
+    resolves fractions of a sample, and uses every sample. The outer 5 % of the
+    capture is ignored, where pulse-shaping start-up and wind-down distort symbols.
+    """
+    n = np.arange(iq.size)
+    keep = (n >= 0.05 * iq.size) & (n <= 0.95 * iq.size)
+    power = np.abs(iq[keep]) ** 2
+    cycle = np.sum(power * np.exp(-2j * np.pi * n[keep] / samples_per_symbol))
+    return float((-samples_per_symbol / (2 * np.pi) * np.angle(cycle)) % samples_per_symbol)
+
+
+def plot_constellation(
+    iq: np.ndarray,
+    sample_rate: float,
+    samples_per_symbol: float | None = None,
+    label: str | None = None,
+    title: str = "Constellation of the I/Q capture",
+):
+    """Constellation: every I/Q sample as a point in the complex plane (I right, Q up).
+
+    Every sample is drawn faintly, so you see the paths the waveform traces.
+    With SRRC pulse shaping those paths curve between the ideal symbol points;
+    with rectangular pulses the points sit still for a symbol and then jump.
+
+    When `samples_per_symbol` is given (PSK/QAM/ASK/OOK), the samples at the
+    symbol instants are highlighted. Their timing offset is found automatically
+    as the one that clusters the points most tightly (see
+    `find_symbol_timing_offset`): that is what a receiver's timing recovery
+    does before deciding which symbol was sent. The highlighted points form the
+    textbook constellation: 2 points for BPSK, 4 for QPSK, 16/64 squares for
+    QAM, an "off" point at 0 and an "on" point for OOK. They are not perfectly
+    tight with SRRC because a single SRRC filter is not a Nyquist pulse (the
+    matched receive filter would complete it); noise also spreads them.
+
+    FSK, OFDM, AM and LFM pulse have no discrete constellation points, so only
+    the faint samples are drawn: a circle for constant-envelope FSK/GMSK and
+    LFM pulse (the point just rotates), a Gaussian-looking cloud for OFDM, and
+    a smear along the carrier direction for AM.
+    """
+    fig, ax = plt.subplots(figsize=(6.5, 6.5), layout="constrained")
+    ax.plot(iq.real, iq.imag, ".", ms=2, alpha=0.15, color="C0", label="every sample")
+    if samples_per_symbol:
+        offset = find_symbol_timing_offset(iq, samples_per_symbol)
+        points = _sample_at(iq, _symbol_times(iq.size, samples_per_symbol, offset))
+        ax.plot(points.real, points.imag, ".", ms=6, color="C3", label=f"symbol instants (offset {offset:.1f} samples)")
+    ax.axhline(0, color="0.7", lw=0.5)
+    ax.axvline(0, color="0.7", lw=0.5)
+    ax.set_aspect("equal")
+    ax.set_xlabel("I (in-phase)")
+    ax.set_ylabel("Q (quadrature)")
+    ax.legend(loc="upper right", fontsize=8)
+    ax.set_title(_title(title, label))
+    return fig

@@ -76,7 +76,7 @@ def run(config: dict, output_root="outputs"):
     """Run the experiment described by `config`; return {plot name: Figure}."""
     import plot_utils
     from gen_1d_gabor import gabor_filter_bank
-    from gen_iq_data import generate_iq_capture
+    from gen_iq_data import MODULATION_TABLE, generate_iq_capture
 
     sample_rate = config["sample_rate"]
     iq, meta = generate_iq_capture(
@@ -93,6 +93,9 @@ def run(config: dict, output_root="outputs"):
     )
     name = meta["modulation_type"]
     label = capture_label(meta)
+    # Only constellation types (PSK/QAM/ASK/OOK) have discrete symbol points to highlight.
+    is_constellation = MODULATION_TABLE[name]["kind"] == "constellation"
+    symbol_spacing = meta["samples_per_symbol"] if is_constellation else None
 
     fb = config["filter_bank"]
     bank = gabor_filter_bank(
@@ -112,6 +115,7 @@ def run(config: dict, output_root="outputs"):
     # Each entry builds one figure; config["plots"] toggles them by name.
     plot_builders = {
         "iq_time_series": lambda: plot_utils.plot_iq_time_series(iq, sample_rate, label),
+        "constellation": lambda: plot_utils.plot_constellation(iq, sample_rate, symbol_spacing, label),
         "filter_responses": lambda: plot_utils.plot_filter_responses(bank, chosen, sample_rate),
         "bank_overlay": lambda: plot_utils.plot_bank_overlay(bank, sample_rate),
         "gabor_scalogram": lambda: plot_utils.plot_gabor_scalogram(responses, bank, sample_rate, label),
