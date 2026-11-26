@@ -31,6 +31,14 @@ filter_bank:
   min_abs_f0: 0.01        # |f0| floor in cycles/sample, so the f0 = 0 filter has finite sigma (constant-q)
   k: 4                    # filter half-length in units of sigma (+-k sigma taps)
 
+# Filters studied individually (per-filter plot, magnitude traces), as bank
+# indices (0 = f0 of -0.5 cycles/sample). null = automatic: the filters nearest
+# 0 Hz, nearest +bandwidth/2 (band edge) and 1.5 x bandwidth (well out of band).
+chosen_filters: null      # e.g. [16, 18, 21]
+
 # --- Plots ------------------------------------------------------------------
+plots:                    # true/false toggles each plot
+  filter_responses: true  # chosen filters: real/imag + envelope, |frequency response|
+  gabor_scalogram: true   # |Gabor response| as time x center-frequency image
 show_plots: true          # open every plot window together at the end
-save_plots: false         # write PNGs to outputs/<name>/
+save_plots: false         # write PNGs to outputs/<modulation_type>/

@@ -41,6 +41,21 @@ def apply_gabor_bank(iq: np.ndarray, bank: GaborFilterBank) -> np.ndarray:
     return responses
 
 
+def default_chosen_filters(bank: GaborFilterBank, bandwidth: float, sample_rate: float) -> list[int]:
+    """Bank indices of the filters nearest 0 Hz, the band edge and well out of band.
+
+    In normalized frequency the signal occupies about [-B/2, +B/2] with
+    B = bandwidth / sample_rate. The three filters are the ones nearest
+    f = 0 (center of the signal), f = +B/2 (its upper band edge) and
+    f = 1.5 B (well outside it), with the last one capped inside [-0.5, 0.5).
+    Duplicates (possible in small banks) are dropped, keeping order.
+    """
+    b = bandwidth / sample_rate
+    targets = [0.0, b / 2, min(1.5 * b, 0.45)]
+    indices = [bank.nearest_index(f) for f in targets]
+    return list(dict.fromkeys(indices))
+
+
 def capture_label(meta: dict) -> str:
     """Short description of an I/Q capture for plot titles, e.g. "qpsk, noisy capture, SNR 10 dB"."""
     parts = [meta["modulation_type"], meta["label"]]
@@ -90,7 +105,17 @@ def run(config: dict, output_root="outputs"):
     )
     responses = apply_gabor_bank(iq, bank)
 
-    figures = {"gabor_scalogram": plot_utils.plot_gabor_scalogram(responses, bank, sample_rate, label)}
+    chosen = config.get("chosen_filters")
+    if chosen is None:
+        chosen = default_chosen_filters(bank, config["bandwidth"], sample_rate)
+
+    # Each entry builds one figure; config["plots"] toggles them by name.
+    plot_builders = {
+        "filter_responses": lambda: plot_utils.plot_filter_responses(bank, chosen, sample_rate),
+        "gabor_scalogram": lambda: plot_utils.plot_gabor_scalogram(responses, bank, sample_rate, label),
+    }
+    toggles = config.get("plots", {})
+    figures = {name: build() for name, build in plot_builders.items() if toggles.get(name, True)}
 
     if config.get("save_plots", False):
         out_dir = Path(output_root) / name

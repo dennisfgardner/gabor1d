@@ -42,3 +42,13 @@ def test_gabor_scalogram_returns_a_figure(small_capture, small_bank):
     responses = apply_gabor_bank(small_capture, small_bank)
     fig = plot_utils.plot_gabor_scalogram(responses, small_bank, SAMPLE_RATE)
     assert isinstance(fig, Figure)
+
+
+def test_filter_responses_returns_a_figure(small_bank):
+    fig = plot_utils.plot_filter_responses(small_bank, [0, 4, 7], SAMPLE_RATE)
+    assert isinstance(fig, Figure)
+
+
+def test_filter_responses_handles_a_single_filter():
+    bank = gabor_filter_bank(num_filters=1, sigma=4, k=4)
+    assert isinstance(plot_utils.plot_filter_responses(bank, [0], SAMPLE_RATE), Figure)

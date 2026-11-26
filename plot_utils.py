@@ -107,3 +107,65 @@ def plot_gabor_scalogram(
     _add_freq_khz_axis(ax, sample_rate, axis="y")
     ax.set_title(_title("Gabor scalogram (shaded: edge regions)", label))
     return fig
+
+
+def _frequency_response(taps: np.ndarray, nfft: int = 4096):
+    """Magnitude frequency response of a filter on [-0.5, 0.5) cycles/sample."""
+    response = np.abs(np.fft.fftshift(np.fft.fft(taps, nfft)))
+    freqs = np.fft.fftshift(np.fft.fftfreq(nfft))
+    return freqs, response
+
+
+def plot_filter_responses(bank: GaborFilterBank, indices, sample_rate: float):
+    """Each chosen Gabor filter in time (left) and frequency (right).
+
+    Left panel, time: the real part (solid) and imaginary part (dashed) of the
+    filter taps, with the Gaussian envelope +-exp(-n^2 / 2 sigma^2) overlaid.
+    The real and imaginary parts are a cosine and a sine at f0, a quarter cycle
+    apart, both shaped by the envelope. The envelope is |g[n]|: the filter's
+    magnitude never oscillates, only its phase does. The dotted lines mark
+    n = +-sigma, where the envelope has fallen to exp(-1/2) ~ 0.61.
+    A filter near f0 = 0 barely oscillates; one near +-0.5 flips sign every
+    sample.
+
+    Right panel, frequency: the magnitude frequency response |G(f)|, a
+    Gaussian bump centered at f0 with standard deviation 1 / (2 pi sigma)
+    cycles/sample (the shaded band). There is no mirror bump at -f0: a complex
+    Gabor filter passes only one side of 0 Hz. The peak value equals the sum of
+    the envelope, ~ sigma * sqrt(2 pi).
+    """
+    indices = list(indices)
+    fig, axes = plt.subplots(len(indices), 2, figsize=(11, 2.8 * len(indices)), layout="constrained", squeeze=False)
+    for row, i in enumerate(indices):
+        taps, f0, sigma = bank.taps[i], bank.center_freqs[i], bank.sigmas[i]
+        half = bank.half_lengths[i]
+        n = np.arange(-half, half + 1)
+        envelope = np.abs(taps)
+
+        ax_t = axes[row, 0]
+        ax_t.plot(n, taps.real, label="real (I)", lw=1)
+        ax_t.plot(n, taps.imag, "--", label="imag (Q)", lw=1)
+        ax_t.plot(n, envelope, "k", lw=0.8, label="envelope")
+        ax_t.plot(n, -envelope, "k", lw=0.8)
+        for x in (-sigma, sigma):
+            ax_t.axvline(x, color="0.4", ls=":", lw=0.8)
+        ax_t.set_xlabel("tap n (samples)")
+        ax_t.set_ylabel("amplitude")
+        ax_t.set_title(f"filter {i}: f0 = {f0:+.4f} cycles/sample ({f0 * sample_rate / 1e3:+.1f} kHz), σ = {sigma:g}")
+        ax_t.legend(loc="upper right", fontsize=7)
+        _add_time_us_axis(ax_t, sample_rate)
+
+        ax_f = axes[row, 1]
+        freqs, response = _frequency_response(taps)
+        ax_f.plot(freqs, response)
+        width = 1 / (2 * np.pi * sigma)
+        ax_f.axvspan(f0 - width, f0 + width, color="C1", alpha=0.2, lw=0, label="f0 ± 1/(2πσ)")
+        ax_f.axvline(f0, color="C1", lw=0.8)
+        ax_f.set_xlim(-0.5, 0.5)
+        ax_f.set_xlabel("frequency (cycles/sample)")
+        ax_f.set_ylabel("|G(f)|")
+        ax_f.set_title("magnitude frequency response")
+        ax_f.legend(loc="upper right", fontsize=7)
+        _add_freq_khz_axis(ax_f, sample_rate)
+    fig.suptitle("Gabor filters: time and frequency response")
+    return fig
