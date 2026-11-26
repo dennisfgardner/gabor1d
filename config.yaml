@@ -7,6 +7,11 @@ bandwidth: 100000         # Hz, signal bandwidth requested from TorchSig
 num_samples: 4096         # capture length in samples
 seed: 1234                # same seed -> bit-identical I/Q capture
 
+# Pulse shaping, constellation types only (PSK, QAM, ASK/OOK); ignored for
+# FSK, OFDM, AM and LFM pulse.
+pulse_shape: srrc         # srrc (band-limited) or rectangular (wide sidelobes)
+alpha_rolloff: 0.35       # SRRC rolloff; occupied bandwidth ~ bandwidth * (1 + alpha)
+
 # --- Gabor filter bank (normalized units) -----------------------------------
 filter_bank:
   num_filters: 32         # N center frequencies across [-0.5, 0.5); 1 = single Gabor filter

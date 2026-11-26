@@ -62,6 +62,8 @@ def run(config: dict, output_root="outputs"):
         bandwidth=config["bandwidth"],
         num_samples=config["num_samples"],
         seed=config["seed"],
+        pulse_shape=config["pulse_shape"],
+        alpha_rolloff=config["alpha_rolloff"],
     )
     name = meta["modulation_type"]
 

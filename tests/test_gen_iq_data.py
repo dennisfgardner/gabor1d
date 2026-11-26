@@ -75,3 +75,62 @@ def test_different_seed_gives_a_different_capture(qpsk):
     iq, _ = qpsk
     iq_other, _ = capture(seed=99)
     assert not np.allclose(iq, iq_other)
+
+
+def out_of_band_power_fraction(iq, sample_rate, half_width_hz):
+    """Fraction of a capture's power at |f| > half_width_hz (from its FFT)."""
+    power = np.abs(np.fft.fft(iq)) ** 2
+    freqs = np.fft.fftfreq(iq.size, d=1 / sample_rate)
+    return power[np.abs(freqs) > half_width_hz].sum() / power.sum()
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3, 4, 5, 6])
+def test_srrc_pulse_shape_is_used_every_time(seed):
+    # Left alone, TorchSig flips a coin for each capture: SRRC or rectangular
+    # pulses. We pin it. An SRRC-shaped signal keeps essentially all its power
+    # within the occupied bandwidth bandwidth * (1 + alpha) = 135 kHz, i.e.
+    # |f| < 67.5 kHz. Six seeds would almost surely include a rectangular pick
+    # if the choice were still random.
+    iq, meta = capture(seed=seed, pulse_shape="srrc", alpha_rolloff=0.35)
+    assert meta["pulse_shape"] == "srrc"
+    assert meta["alpha_rolloff"] == 0.35
+    assert out_of_band_power_fraction(iq, 1e6, 1.2 * 67.5e3) < 0.01
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3, 4, 5, 6])
+def test_rectangular_pulse_shape_is_used_every_time(seed):
+    # Rectangular pulses jump between symbols. Those sharp edges spread power
+    # far outside the nominal bandwidth (sinc-shaped sidelobes), so several
+    # percent of the power lands outside the SRRC occupied band.
+    iq, meta = capture(seed=seed, pulse_shape="rectangular")
+    assert meta["pulse_shape"] == "rectangular"
+    assert meta["alpha_rolloff"] is None
+    assert out_of_band_power_fraction(iq, 1e6, 1.2 * 67.5e3) > 0.03
+
+
+def test_samples_per_symbol_for_constellation_types(qpsk):
+    # For PSK/QAM/ASK/OOK, TorchSig sets the symbol rate equal to the requested
+    # bandwidth, so samples per symbol = sample_rate / bandwidth
+    # = 1 MHz / 100 kHz = 10 at the defaults.
+    _, meta = qpsk
+    assert meta["symbol_rate"] == pytest.approx(100e3)
+    assert meta["samples_per_symbol"] == pytest.approx(10.0)
+
+
+OUR_KEYS = {
+    "modulation_type", "sample_rate", "bandwidth", "num_samples", "raw_power",
+    "seed", "pulse_shape", "alpha_rolloff", "symbol_rate", "samples_per_symbol",
+    "snr_db", "label", "pulse_width_us", "pri_us",
+}
+
+
+def test_torchsig_values_appear_only_under_estimated_keys(qpsk):
+    # TorchSig overwrites the signal's "bandwidth" with its own estimate
+    # (about 998 kHz for a 100 kHz signal!). Its values are kept, but only
+    # under torchsig_estimated_* names, so they are never mistaken for the
+    # ground truth we asked for.
+    _, meta = qpsk
+    foreign = {k for k in meta if k not in OUR_KEYS and not k.startswith("torchsig_estimated_")}
+    assert foreign == set()
+    assert "torchsig_estimated_bandwidth" in meta
+    assert meta["bandwidth"] == 100e3
