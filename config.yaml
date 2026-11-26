@@ -1,0 +1,16 @@
+# Gabor1D experiment settings. Only main.py reads this file.
+
+# --- I/Q capture (physical units) -------------------------------------------
+sample_rate: 1000000      # Hz
+num_samples: 4096         # capture length in samples
+tone_freq_hz: 125000      # synthetic tone frequency (tracer bullet)
+
+# --- Gabor filter bank (normalized units) -----------------------------------
+filter_bank:
+  num_filters: 32         # N center frequencies across [-0.5, 0.5); 1 = single Gabor filter
+  sigma: 16               # Gaussian envelope width, samples
+  k: 4                    # filter half-length in units of sigma (+-k sigma taps)
+
+# --- Plots ------------------------------------------------------------------
+show_plots: true          # open every plot window together at the end
+save_plots: false         # write PNGs to outputs/<name>/

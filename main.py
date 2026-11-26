@@ -1,0 +1,82 @@
+"""Run one Gabor1D experiment: build a Gabor filter bank, apply it, and plot.
+
+Only this file reads `config.yaml`. Every other module takes plain arguments,
+so it can be reused from a notebook or a test.
+"""
+
+from pathlib import Path
+
+import numpy as np
+from scipy.signal import fftconvolve
+
+from gen_1d_gabor import GaborFilterBank
+
+
+def apply_gabor_bank(iq: np.ndarray, bank: GaborFilterBank) -> np.ndarray:
+    """Convolve an I/Q capture with every Gabor filter in a bank.
+
+    The complex Gabor filter is applied directly to the complex I/Q samples
+    (no splitting into I and Q), which makes the operation phase equivariant:
+    rotating the capture by phi rotates every Gabor response by phi.
+
+    The convolution is centered (non-causal) and same-length: filter tap n = 0
+    lines up with the current sample, so each Gabor response is time-aligned
+    with the capture and has the same number of samples. The capture is
+    implicitly zero-padded, so the first and last `bank.half_lengths[i]`
+    samples of response i are edge regions affected by that padding.
+
+    Args:
+        iq: complex I/Q capture, shape (num_samples,).
+        bank: the Gabor filter bank.
+
+    Returns:
+        Complex array of Gabor responses, shape (len(bank), num_samples).
+    """
+    iq = np.asarray(iq, dtype=complex)
+    responses = np.empty((len(bank), iq.size), dtype=complex)
+    for i, taps in enumerate(bank.taps):
+        # Every Gabor filter has an odd number of taps, so mode="same" keeps
+        # the output exactly centered on the input.
+        responses[i] = fftconvolve(iq, taps, mode="same")
+    return responses
+
+
+def load_config(path):
+    """Read the YAML config file into a dict."""
+    import yaml
+
+    with open(path) as f:
+        return yaml.safe_load(f)
+
+
+def run(config: dict, output_root="outputs"):
+    """Run the experiment described by `config`; return {plot name: Figure}."""
+    import plot_utils
+    from gen_1d_gabor import gabor_filter_bank
+
+    sample_rate = config["sample_rate"]
+    n = np.arange(config["num_samples"])
+    iq = np.exp(2j * np.pi * (config["tone_freq_hz"] / sample_rate) * n)
+    name = "tone"
+
+    fb = config["filter_bank"]
+    bank = gabor_filter_bank(num_filters=fb["num_filters"], sigma=fb["sigma"], k=fb["k"])
+    responses = apply_gabor_bank(iq, bank)
+
+    figures = {"gabor_scalogram": plot_utils.plot_gabor_scalogram(responses, bank, sample_rate)}
+
+    if config.get("save_plots", False):
+        out_dir = Path(output_root) / name
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for plot_name, fig in figures.items():
+            fig.savefig(out_dir / f"{plot_name}.png", dpi=120)
+    return figures
+
+
+if __name__ == "__main__":
+    import matplotlib.pyplot as plt
+
+    config = load_config(Path(__file__).with_name("config.yaml"))
+    run(config)
+    if config.get("show_plots", True):
+        plt.show()
