@@ -50,6 +50,45 @@ from torchsig.signals.signal_types import Signal
 from torchsig.utils.defaults import TorchSigDefaults
 
 
+# The curated modulation types. "family" is the textbook family; "kind" picks
+# how the capture is generated and how samples per symbol is computed.
+MODULATION_TABLE = {
+    "bpsk": {
+        "family": "PSK",
+        "kind": "constellation",
+        "where_you_find_it": "GPS L1 C/A, deep-space telemetry, 802.11a/g lowest rate, RFID backscatter",
+    },
+    "qpsk": {
+        "family": "PSK",
+        "kind": "constellation",
+        "where_you_find_it": "Satellite TV (DVB-S), LTE/5G control channels, CDMA, Iridium",
+    },
+    "16qam": {
+        "family": "QAM",
+        "kind": "constellation",
+        "where_you_find_it": "LTE/5G data, Wi-Fi 802.11a/g/n mid rates, microwave backhaul",
+    },
+    "64qam": {
+        "family": "QAM",
+        "kind": "constellation",
+        "where_you_find_it": "Wi-Fi 802.11a/g/n top rates, DOCSIS cable modems, LTE, digital cable TV",
+    },
+    "ook": {
+        "family": "ASK/OOK",
+        "kind": "constellation",
+        "where_you_find_it": "433/315 MHz key fobs, garage door openers, weather sensors, Morse code",
+    },
+}
+
+
+def _check_modulation_type(modulation_type: str) -> dict:
+    """Return the table entry for a modulation type, or fail listing the supported ones."""
+    if modulation_type not in MODULATION_TABLE:
+        supported = ", ".join(MODULATION_TABLE)
+        raise ValueError(f"unsupported modulation type {modulation_type!r}; supported: {supported}")
+    return MODULATION_TABLE[modulation_type]
+
+
 class FixedPulseShapeConstellationGenerator(ConstellationSignalGenerator):
     """TorchSig's constellation generator, with a configured (not random) pulse shape.
 
@@ -117,7 +156,7 @@ def generate_iq_capture(
     """Generate one I/Q capture and the metadata that describes it.
 
     Args:
-        modulation_type: which signal to generate (e.g. "qpsk").
+        modulation_type: which signal to generate; a key of MODULATION_TABLE.
         sample_rate: Hz.
         bandwidth: Hz; the signal bandwidth passed to TorchSig.
         num_samples: capture length in samples.
@@ -129,6 +168,7 @@ def generate_iq_capture(
         (iq, metadata): `iq` is a complex128 array of `num_samples` samples with
         unit average power; `metadata` is a dict of our own values.
     """
+    _check_modulation_type(modulation_type)
     if pulse_shape not in ("srrc", "rectangular"):
         raise ValueError(f"pulse_shape must be 'srrc' or 'rectangular', got {pulse_shape!r}")
     alpha = alpha_rolloff if pulse_shape == "srrc" else None

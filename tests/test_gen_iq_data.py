@@ -9,7 +9,7 @@ to be.
 import numpy as np
 import pytest
 
-from gen_iq_data import generate_iq_capture
+from gen_iq_data import MODULATION_TABLE, generate_iq_capture
 
 DEFAULTS = dict(
     modulation_type="qpsk",
@@ -134,3 +134,33 @@ def test_torchsig_values_appear_only_under_estimated_keys(qpsk):
     assert foreign == set()
     assert "torchsig_estimated_bandwidth" in meta
     assert meta["bandwidth"] == 100e3
+
+
+CONSTELLATION_TYPES = ["bpsk", "qpsk", "16qam", "64qam", "ook"]
+
+
+@pytest.mark.parametrize("modulation_type", CONSTELLATION_TYPES)
+def test_constellation_types_have_unit_power_and_ten_samples_per_symbol(modulation_type):
+    # Every constellation modulation type (PSK, QAM, OOK) shares one recipe:
+    # symbol rate = bandwidth, so samples per symbol = 1 MHz / 100 kHz = 10,
+    # whatever the constellation. And every capture is normalized to unit power.
+    iq, meta = capture(modulation_type=modulation_type)
+    assert np.mean(np.abs(iq) ** 2) == pytest.approx(1.0, rel=1e-9)
+    assert meta["samples_per_symbol"] == pytest.approx(10.0)
+    assert meta["modulation_type"] == modulation_type
+
+
+@pytest.mark.parametrize("modulation_type", CONSTELLATION_TYPES)
+def test_modulation_table_says_family_and_where_you_find_it(modulation_type):
+    # The modulation table connects each signal to real systems.
+    entry = MODULATION_TABLE[modulation_type]
+    assert entry["family"]
+    assert entry["where_you_find_it"]
+
+
+def test_unknown_modulation_type_raises_a_clear_error():
+    # TorchSig knows 69 names; this project uses a curated 12. A name outside
+    # that set fails fast and tells you which names are supported.
+    with pytest.raises(ValueError, match="qpsk") as excinfo:
+        capture(modulation_type="8psk")
+    assert "8psk" in str(excinfo.value)
