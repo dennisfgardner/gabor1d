@@ -65,6 +65,9 @@ The formula depends on the family:
   copied in front of every OFDM symbol (16/64 of a symbol for 802.11a; random
   for TorchSig's generic OFDM), so OFDM symbols actually repeat a little more
   slowly. Both `ofdm-64` and `80211a` use N = 64.
+- AM-DSB and LFM pulse: there are no discrete symbols (AM carries an analog
+  message; an LFM pulse is a frequency sweep), so samples per symbol and symbol
+  rate are not meaningful and are reported as None.
 """
 
 import copy
@@ -138,6 +141,11 @@ MODULATION_TABLE = {
         "num_subcarriers": 64,
         "where_you_find_it": "Wi-Fi 802.11a/g with authentic framing: preamble, header, 52 of 64 subcarriers used",
     },
+    "am-dsb": {
+        "family": "AM",
+        "kind": "analog",
+        "where_you_find_it": "AM broadcast radio (530-1700 kHz), aviation VHF voice (118-137 MHz)",
+    },
 }
 
 
@@ -202,7 +210,7 @@ def _make_generator(modulation_type, pulse_shape, alpha):
     if kind == "fsk":
         size = int(modulation_type[0])
         return RecordedParamsFSKGenerator(metadata={"constellation_size": size, "fsk_type": modulation_type[1:]})
-    if kind == "ofdm":
+    if kind in ("ofdm", "analog"):
         return lookup_signal_generator_by_string(modulation_type)
     raise AssertionError(f"no generator for kind {kind!r}")
 
@@ -224,6 +232,8 @@ def _symbol_metadata(modulation_type, sample_rate, bandwidth, component):
     if kind == "ofdm":
         n = MODULATION_TABLE[modulation_type]["num_subcarriers"]
         return {"symbol_rate": bandwidth / n, "samples_per_symbol": n * sample_rate / bandwidth}
+    if kind == "analog":
+        return {"symbol_rate": None, "samples_per_symbol": None}
     raise AssertionError(f"no symbol metadata for kind {kind!r}")
 
 

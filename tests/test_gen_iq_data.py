@@ -229,3 +229,15 @@ def test_ofdm_types_report_samples_per_ofdm_symbol(modulation_type):
     assert meta["samples_per_symbol"] == pytest.approx(640.0)
     assert meta["symbol_rate"] == pytest.approx(100e3 / 64)
     assert meta["pulse_shape"] is None
+
+
+def test_am_dsb_has_no_samples_per_symbol():
+    # AM-DSB carries an analog message (TorchSig uses band-limited noise) on
+    # the amplitude of a carrier. There are no discrete symbols, so samples per
+    # symbol and symbol rate are not meaningful: reported as None.
+    iq, meta = capture(modulation_type="am-dsb")
+    assert np.mean(np.abs(iq) ** 2) == pytest.approx(1.0, rel=1e-9)
+    assert meta["samples_per_symbol"] is None
+    assert meta["symbol_rate"] is None
+    assert meta["pulse_shape"] is None
+    assert MODULATION_TABLE["am-dsb"]["where_you_find_it"]

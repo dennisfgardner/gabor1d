@@ -3,7 +3,7 @@
 # --- I/Q capture (physical units) -------------------------------------------
 modulation_type: qpsk     # which signal the I/Q capture contains (see README table):
                           # bpsk, qpsk, 16qam, 64qam, ook, 2fsk, 2gfsk, 2gmsk,
-                          # ofdm-64, 80211a
+                          # ofdm-64, 80211a, am-dsb
 sample_rate: 1000000      # Hz
 bandwidth: 100000         # Hz, signal bandwidth requested from TorchSig
 num_samples: 4096         # capture length in samples
