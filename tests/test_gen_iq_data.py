@@ -214,3 +214,18 @@ def test_2fsk_samples_per_symbol_matches_the_waveform(seed):
     flips = np.flatnonzero(np.diff(np.sign(inst_freq[100:-100])) != 0)
     shortest_run = np.diff(flips).min()
     assert abs(shortest_run - meta["samples_per_symbol"]) <= 1.0
+
+
+@pytest.mark.parametrize("modulation_type", ["ofdm-64", "80211a"])
+def test_ofdm_types_report_samples_per_ofdm_symbol(modulation_type):
+    # OFDM sends N slow symbols in parallel on N subcarriers spaced
+    # bandwidth / N apart. One OFDM symbol (one IFFT of N subcarrier values)
+    # therefore lasts N / bandwidth seconds, i.e.
+    #     N * sample_rate / bandwidth = 64 * 1 MHz / 100 kHz = 640 samples,
+    # *excluding* the cyclic prefix copied in front of each OFDM symbol.
+    # 802.11a also uses a 64-point FFT (only 52 subcarriers carry energy).
+    iq, meta = capture(modulation_type=modulation_type)
+    assert np.mean(np.abs(iq) ** 2) == pytest.approx(1.0, rel=1e-9)
+    assert meta["samples_per_symbol"] == pytest.approx(640.0)
+    assert meta["symbol_rate"] == pytest.approx(100e3 / 64)
+    assert meta["pulse_shape"] is None

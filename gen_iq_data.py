@@ -59,6 +59,12 @@ The formula depends on the family:
   h (and BT, span) are drawn at random per capture by TorchSig: FSK h is 1.0 or
   U(0.7, 1.01); GFSK h ~ U(0.1, 0.5); GMSK h = 0.5. They are recorded in the
   metadata (`fsk_modulation_index`, `fsk_bt`, `fsk_gamma`).
+- OFDM-N: N subcarriers spaced bandwidth / N apart each carry one slow symbol,
+  so one OFDM symbol (one IFFT) lasts N * sample_rate / bandwidth samples
+  (640 for N = 64 at the defaults). This *excludes* the cyclic prefix that is
+  copied in front of every OFDM symbol (16/64 of a symbol for 802.11a; random
+  for TorchSig's generic OFDM), so OFDM symbols actually repeat a little more
+  slowly. Both `ofdm-64` and `80211a` use N = 64.
 """
 
 import copy
@@ -74,6 +80,7 @@ from torchsig.signals.builders.fsk import (
 )
 from torchsig.signals.signal_types import Signal
 from torchsig.utils.defaults import TorchSigDefaults
+from torchsig.utils.signal_building import lookup_signal_generator_by_string
 
 
 # The curated modulation types. "family" is the textbook family; "kind" picks
@@ -118,6 +125,18 @@ MODULATION_TABLE = {
         "family": "FSK",
         "kind": "fsk",
         "where_you_find_it": "GSM cellular, AIS ship tracking",
+    },
+    "ofdm-64": {
+        "family": "OFDM",
+        "kind": "ofdm",
+        "num_subcarriers": 64,
+        "where_you_find_it": "Generic 64-subcarrier OFDM, the Wi-Fi 802.11a/g layout (also DVB-T, LTE and 5G use OFDM)",
+    },
+    "80211a": {
+        "family": "OFDM",
+        "kind": "ofdm",
+        "num_subcarriers": 64,
+        "where_you_find_it": "Wi-Fi 802.11a/g with authentic framing: preamble, header, 52 of 64 subcarriers used",
     },
 }
 
@@ -183,6 +202,8 @@ def _make_generator(modulation_type, pulse_shape, alpha):
     if kind == "fsk":
         size = int(modulation_type[0])
         return RecordedParamsFSKGenerator(metadata={"constellation_size": size, "fsk_type": modulation_type[1:]})
+    if kind == "ofdm":
+        return lookup_signal_generator_by_string(modulation_type)
     raise AssertionError(f"no generator for kind {kind!r}")
 
 
@@ -200,6 +221,9 @@ def _symbol_metadata(modulation_type, sample_rate, bandwidth, component):
             "fsk_bt": None if component["fsk_bt"] is None else float(component["fsk_bt"]),
             "fsk_gamma": gamma,
         }
+    if kind == "ofdm":
+        n = MODULATION_TABLE[modulation_type]["num_subcarriers"]
+        return {"symbol_rate": bandwidth / n, "samples_per_symbol": n * sample_rate / bandwidth}
     raise AssertionError(f"no symbol metadata for kind {kind!r}")
 
 
