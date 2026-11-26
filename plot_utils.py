@@ -325,3 +325,64 @@ def plot_constellation(
     ax.legend(loc="upper right", fontsize=8)
     ax.set_title(_title(title, label))
     return fig
+
+
+def gabor_spectrum(responses: np.ndarray) -> np.ndarray:
+    """Time-averaged power of each Gabor response: mean_t |response_i(t)|^2, one value per filter."""
+    return np.mean(np.abs(responses) ** 2, axis=1)
+
+
+def plot_gabor_spectrum(
+    iq: np.ndarray,
+    responses: np.ndarray,
+    bank: GaborFilterBank,
+    sample_rate: float,
+    label: str | None = None,
+):
+    """Gabor spectrum (dots) on top of the ordinary FFT power spectrum (grey).
+
+    The grey curve is |FFT(x)|^2 of the whole I/Q capture: the finest
+    frequency detail available (resolution 1/num_samples cycles/sample), and
+    noisy-looking because every bin is a single random estimate.
+
+    The dots are the Gabor spectrum: for each Gabor filter, the time-averaged
+    power of its Gabor response, plotted at its center frequency. Each value is
+    the capture's spectrum weighted by that filter's Gaussian passband
+    |G(f)|^2 and summed. So a Gabor filter bank is a *smoothed, sampled*
+    spectrum analyzer:
+
+    - smoothed, because each dot averages the spectrum over a passband of
+      width ~1/(2 pi sigma): larger sigma = narrower passband = less smoothing
+      (sharper band edges), smaller sigma = more smoothing (rounded edges);
+    - sampled, because there is one dot per filter: N sets how finely the
+      smoothed spectrum is sampled.
+
+    To put both on one axis, each Gabor value is divided by its filter's
+    energy sum_n |g[n]|^2. By Parseval's theorem the result is exactly the
+    FFT power spectrum averaged with weights |G(f)|^2, in the same units
+    (power per FFT bin). The dots therefore run through the FFT curve,
+    slightly above its visual middle: averaging in linear power favours peaks,
+    and the dB scale exaggerates the dips. Both are in dB relative to the peak
+    of the Gabor spectrum.
+    """
+    nfft = iq.size
+    fft_power = np.abs(np.fft.fftshift(np.fft.fft(iq))) ** 2 / nfft
+    fft_freqs = np.fft.fftshift(np.fft.fftfreq(nfft))
+    filter_energy = np.array([np.sum(np.abs(taps) ** 2) for taps in bank.taps])
+    spectrum = gabor_spectrum(responses) / filter_energy
+    reference = spectrum.max()
+
+    def db(p):
+        return 10 * np.log10(np.maximum(p / reference, 1e-12))
+
+    fig, ax = plt.subplots(figsize=(10, 4.5), layout="constrained")
+    ax.plot(fft_freqs, db(fft_power), color="0.65", lw=0.6, label="FFT power spectrum")
+    ax.plot(bank.center_freqs, db(spectrum), "o-", color="C3", ms=4, lw=1.2, label="Gabor spectrum")
+    ax.set_xlim(-0.5, 0.5)
+    ax.set_ylim(-80, max(10, db(fft_power).max() + 3))
+    ax.set_xlabel("frequency (cycles/sample)")
+    ax.set_ylabel("power (dB rel. peak)")
+    ax.legend(loc="upper right")
+    _add_freq_khz_axis(ax, sample_rate)
+    ax.set_title(_title("Gabor spectrum vs FFT spectrum", label))
+    return fig

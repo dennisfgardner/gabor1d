@@ -43,5 +43,6 @@ plots:                    # true/false toggles each plot
   filter_responses: true  # chosen filters: real/imag + envelope, |frequency response|
   bank_overlay: true      # every filter's |frequency response| on one axis
   gabor_scalogram: true   # |Gabor response| as time x center-frequency image
+  gabor_spectrum: true    # time-averaged Gabor response power vs FFT power spectrum
 show_plots: true          # open every plot window together at the end
 save_plots: false         # write PNGs to outputs/<modulation_type>/

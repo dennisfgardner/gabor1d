@@ -111,3 +111,23 @@ def test_constellation_without_symbol_instants_returns_a_figure(small_capture):
     # FSK, OFDM, AM and LFM pulse have no discrete constellation points.
     fig = plot_utils.plot_constellation(small_capture, SAMPLE_RATE, samples_per_symbol=None)
     assert isinstance(fig, Figure)
+
+
+@pytest.mark.parametrize("tone_freq", [0.11, -0.27, 0.0])
+def test_gabor_spectrum_of_a_tone_peaks_at_the_nearest_filter(tone_freq):
+    # The Gabor spectrum is each Gabor response's power averaged over time,
+    # one value per filter: a smoothed spectrum sampled at the bank's center
+    # frequencies. A tone *between* two centers (0.11 lies between 0.09375 and
+    # 0.125) still lands highest in the filter whose passband is centered
+    # nearest to it, because each passband is a Gaussian peaked at its f0.
+    bank = gabor_filter_bank(num_filters=32, sigma=16, k=4)
+    tone = np.exp(2j * np.pi * tone_freq * np.arange(4096))
+    spectrum = plot_utils.gabor_spectrum(apply_gabor_bank(tone, bank))
+    assert spectrum.shape == (32,)
+    assert np.argmax(spectrum) == bank.nearest_index(tone_freq)
+
+
+def test_gabor_spectrum_plot_returns_a_figure(small_capture, small_bank):
+    responses = apply_gabor_bank(small_capture, small_bank)
+    fig = plot_utils.plot_gabor_spectrum(small_capture, responses, small_bank, SAMPLE_RATE, label="x")
+    assert isinstance(fig, Figure)
