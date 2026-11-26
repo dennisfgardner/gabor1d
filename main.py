@@ -64,6 +64,8 @@ def run(config: dict, output_root="outputs"):
         seed=config["seed"],
         pulse_shape=config["pulse_shape"],
         alpha_rolloff=config["alpha_rolloff"],
+        pulse_width_us=config["pulse_width_us"],
+        pri_us=config["pri_us"],
     )
     name = meta["modulation_type"]
 

@@ -3,7 +3,7 @@
 # --- I/Q capture (physical units) -------------------------------------------
 modulation_type: qpsk     # which signal the I/Q capture contains (see README table):
                           # bpsk, qpsk, 16qam, 64qam, ook, 2fsk, 2gfsk, 2gmsk,
-                          # ofdm-64, 80211a, am-dsb
+                          # ofdm-64, 80211a, am-dsb, lfm-pulse
 sample_rate: 1000000      # Hz
 bandwidth: 100000         # Hz, signal bandwidth requested from TorchSig
 num_samples: 4096         # capture length in samples
@@ -13,6 +13,10 @@ seed: 1234                # same seed -> bit-identical I/Q capture
 # FSK, OFDM, AM and LFM pulse.
 pulse_shape: srrc         # srrc (band-limited) or rectangular (wide sidelobes)
 alpha_rolloff: 0.35       # SRRC rolloff; occupied bandwidth ~ bandwidth * (1 + alpha)
+
+# LFM pulse (lfm-pulse only): up-chirps sweeping the bandwidth, silence between.
+pulse_width_us: 256       # pulse width, microseconds
+pri_us: 1024              # pulse repetition interval, microseconds
 
 # --- Gabor filter bank (normalized units) -----------------------------------
 filter_bank:

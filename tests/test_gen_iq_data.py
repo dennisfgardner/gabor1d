@@ -241,3 +241,50 @@ def test_am_dsb_has_no_samples_per_symbol():
     assert meta["symbol_rate"] is None
     assert meta["pulse_shape"] is None
     assert MODULATION_TABLE["am-dsb"]["where_you_find_it"]
+
+
+@pytest.fixture(scope="module")
+def lfm_pulse():
+    return capture(modulation_type="lfm-pulse", pulse_width_us=256, pri_us=1024)
+
+
+def test_lfm_pulses_start_every_pri_and_last_one_pulse_width(lfm_pulse):
+    # A pulsed radar transmits a short pulse, then listens in silence until the
+    # next pulse. At 1 MHz, 1 us = 1 sample: 256 us pulses every 1024 us gives
+    # 4 pulses in 4096 samples, each followed by 768 samples of silence.
+    iq, meta = lfm_pulse
+    assert meta["pulse_width_us"] == 256
+    assert meta["pri_us"] == 1024
+    on = np.abs(iq) > 0
+    for start in (0, 1024, 2048, 3072):
+        assert on[start : start + 256].all()
+        assert not on[start + 256 : start + 1024].any()
+
+
+def test_lfm_pulse_sweeps_the_bandwidth_upwards(lfm_pulse):
+    # Each pulse is an up-chirp: its instantaneous frequency (phase step per
+    # sample) rises linearly from -bandwidth/2 to +bandwidth/2, i.e. from
+    # -0.05 to +0.05 cycles/sample at 100 kHz / 1 MHz.
+    iq, _ = lfm_pulse
+    pulse = iq[:256]
+    inst_freq = np.angle(pulse[1:] * np.conj(pulse[:-1])) / (2 * np.pi)
+    assert inst_freq[0] == pytest.approx(-0.05, abs=1e-3)
+    assert inst_freq[-1] == pytest.approx(0.05, abs=1e-3)
+    assert np.all(np.diff(inst_freq) > 0)
+
+
+def test_lfm_pulse_unit_power_is_averaged_over_the_silent_gaps(lfm_pulse):
+    # Unit average power is computed over the whole capture, *including* the
+    # silence. With a 25 % duty cycle the pulses themselves therefore carry
+    # power 1 / 0.25 = 4 (6 dB above unit).
+    iq, meta = lfm_pulse
+    assert np.mean(np.abs(iq) ** 2) == pytest.approx(1.0, rel=1e-9)
+    assert np.mean(np.abs(iq[:256]) ** 2) == pytest.approx(4.0, rel=1e-6)
+    assert meta["samples_per_symbol"] is None
+
+
+def test_lfm_pulse_is_deterministic(lfm_pulse):
+    # Nothing about the LFM pulse is random: any seed gives the same capture.
+    iq, _ = lfm_pulse
+    iq_other, _ = capture(modulation_type="lfm-pulse", pulse_width_us=256, pri_us=1024, seed=99)
+    assert np.array_equal(iq, iq_other)

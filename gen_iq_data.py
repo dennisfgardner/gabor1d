@@ -68,12 +68,29 @@ The formula depends on the family:
 - AM-DSB and LFM pulse: there are no discrete symbols (AM carries an analog
   message; an LFM pulse is a frequency sweep), so samples per symbol and symbol
   rate are not meaningful and are reported as None.
+
+LFM pulse
+---------
+`lfm-pulse` is our own pulsed linear-FM radar generator (TorchSig's
+`lfm-radar` is continuous back-to-back chirps of random length, a different
+thing). Each pulse is an up-chirp sweeping -bandwidth/2 -> +bandwidth/2, built
+with TorchSig's `chirp()` building block; pulses start every pulse repetition
+interval (PRI) and last one pulse width, with silence (zeros) between them. It
+is fully deterministic and flows through the same dataset pipeline.
+
+Unit average power is computed over the *whole* capture, including the silent
+gaps, so the pulses themselves have power 1 / duty cycle (4 at the defaults,
+256 us / 1024 us). In the Gabor scalogram each pulse is a diagonal stripe. The
+sigma trade-off is easy to see there: a small sigma gives crisp pulse edges but
+a blurry slope; a large sigma gives a sharp sloped line but smeared starts and ends.
 """
 
 import copy
 
 import numpy as np
 from torchsig.datasets.datasets import TorchSigIterableDataset
+from torchsig.signals.builder import BaseSignalGenerator
+from torchsig.signals.builders.chirp import chirp
 from torchsig.signals.builders.constellation import ConstellationSignalGenerator, constellation_modulator
 from torchsig.signals.builders.fsk import (
     FSKSignalGenerator,
@@ -146,6 +163,11 @@ MODULATION_TABLE = {
         "kind": "analog",
         "where_you_find_it": "AM broadcast radio (530-1700 kHz), aviation VHF voice (118-137 MHz)",
     },
+    "lfm-pulse": {
+        "family": "LFM pulse (radar)",
+        "kind": "lfm-pulse",
+        "where_you_find_it": "Pulsed radars: air traffic control, weather, marine and automotive radar (pulse compression)",
+    },
 }
 
 
@@ -200,7 +222,27 @@ class RecordedParamsFSKGenerator(FSKSignalGenerator):
         )
 
 
-def _make_generator(modulation_type, pulse_shape, alpha):
+class LFMPulseGenerator(BaseSignalGenerator):
+    """Pulsed LFM radar: up-chirp pulses every PRI with silence between them.
+
+    Metadata: `pulse_width_samples`, `pri_samples`, plus the dataset's
+    sample rate, bandwidth and duration. No randomness is used.
+    """
+
+    def generate(self) -> Signal:
+        num_samples = int(self["signal_duration_in_samples_max"])
+        bandwidth = self["bandwidth_max"]
+        width, pri = int(self["pulse_width_samples"]), int(self["pri_samples"])
+        half_sweep = bandwidth / 2 / self["sample_rate"]  # cycles/sample
+        pulse = chirp(-half_sweep, half_sweep, width)
+        data = np.zeros(num_samples, dtype=np.complex64)
+        for start in range(0, num_samples, pri):
+            stop = min(start + width, num_samples)
+            data[start:stop] = pulse[: stop - start]
+        return Signal(data=data, center_freq=0, bandwidth=bandwidth)
+
+
+def _make_generator(modulation_type, pulse_shape, alpha, pulse_width_samples=None, pri_samples=None):
     """The TorchSig signal generator for one curated modulation type."""
     kind = MODULATION_TABLE[modulation_type]["kind"]
     if kind == "constellation":
@@ -212,6 +254,8 @@ def _make_generator(modulation_type, pulse_shape, alpha):
         return RecordedParamsFSKGenerator(metadata={"constellation_size": size, "fsk_type": modulation_type[1:]})
     if kind in ("ofdm", "analog"):
         return lookup_signal_generator_by_string(modulation_type)
+    if kind == "lfm-pulse":
+        return LFMPulseGenerator(metadata={"pulse_width_samples": pulse_width_samples, "pri_samples": pri_samples})
     raise AssertionError(f"no generator for kind {kind!r}")
 
 
@@ -232,7 +276,7 @@ def _symbol_metadata(modulation_type, sample_rate, bandwidth, component):
     if kind == "ofdm":
         n = MODULATION_TABLE[modulation_type]["num_subcarriers"]
         return {"symbol_rate": bandwidth / n, "samples_per_symbol": n * sample_rate / bandwidth}
-    if kind == "analog":
+    if kind in ("analog", "lfm-pulse"):
         return {"symbol_rate": None, "samples_per_symbol": None}
     raise AssertionError(f"no symbol metadata for kind {kind!r}")
 
@@ -280,6 +324,8 @@ def generate_iq_capture(
     seed: int = 0,
     pulse_shape: str = "srrc",
     alpha_rolloff: float = 0.35,
+    pulse_width_us: float = 256.0,
+    pri_us: float = 1024.0,
 ):
     """Generate one I/Q capture and the metadata that describes it.
 
@@ -292,6 +338,8 @@ def generate_iq_capture(
         pulse_shape: "srrc" or "rectangular". Constellation types only; ignored
             (and reported as None) for FSK, OFDM, AM and LFM pulse.
         alpha_rolloff: SRRC rolloff in (0, 1); ignored for rectangular.
+        pulse_width_us: LFM pulse width in microseconds (lfm-pulse only).
+        pri_us: LFM pulse repetition interval in microseconds (lfm-pulse only).
 
     Returns:
         (iq, metadata): `iq` is a complex128 array of `num_samples` samples with
@@ -304,7 +352,11 @@ def generate_iq_capture(
         alpha = alpha_rolloff if pulse_shape == "srrc" else None
     else:
         pulse_shape = alpha = None
-    generator = _make_generator(modulation_type, pulse_shape, alpha)
+    pulse_width_samples = round(pulse_width_us * 1e-6 * sample_rate)
+    pri_samples = round(pri_us * 1e-6 * sample_rate)
+    if entry["kind"] == "lfm-pulse" and not 0 < pulse_width_samples <= pri_samples:
+        raise ValueError("lfm-pulse needs 0 < pulse width <= PRI (each at least one sample)")
+    generator = _make_generator(modulation_type, pulse_shape, alpha, pulse_width_samples, pri_samples)
     dataset = _pinned_dataset(generator, sample_rate, bandwidth, num_samples, seed)
     sample = next(dataset)
 
@@ -333,6 +385,9 @@ def generate_iq_capture(
         "alpha_rolloff": alpha,
         **_symbol_metadata(modulation_type, sample_rate, bandwidth, component),
     }
+    if entry["kind"] == "lfm-pulse":
+        metadata["pulse_width_us"] = pulse_width_us
+        metadata["pri_us"] = pri_us
     # TorchSig's own values (including its overwritten bandwidth estimate) are
     # kept only under torchsig_estimated_* names, never as ground truth. The
     # exact values our FSK subclass recorded are already in `metadata`.
