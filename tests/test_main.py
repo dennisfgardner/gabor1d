@@ -79,3 +79,14 @@ def test_phase_equivariance():
 
     assert np.allclose(rotated_responses, responses * np.exp(1j * phi))
     assert np.allclose(np.abs(rotated_responses), np.abs(responses))
+
+
+def test_constant_q_responses_are_same_length_as_the_input():
+    # Constant-Q filters have different lengths (the f0 = 0 filter, 3201 taps,
+    # is even longer than this capture), yet every Gabor response still lines
+    # up sample-for-sample with the I/Q capture.
+    bank = gabor_filter_bank(num_filters=16, k=4, mode="constant-q", q=4, min_abs_f0=0.01)
+    iq = complex_tone(0.25, num_samples=2048)
+    responses = apply_gabor_bank(iq, bank)
+    assert responses.shape == (16, 2048)
+    assert np.argmax(np.abs(responses).mean(axis=1)) == bank.nearest_index(0.25)

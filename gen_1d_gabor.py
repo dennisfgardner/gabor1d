@@ -79,22 +79,53 @@ class GaborFilterBank:
         return int(np.argmin(np.abs(self.center_freqs - f0)))
 
 
-def gabor_filter_bank(num_filters: int = 32, sigma: float = 16.0, k: float = 4.0) -> GaborFilterBank:
+def gabor_filter_bank(
+    num_filters: int = 32,
+    sigma: float = 16.0,
+    k: float = 4.0,
+    mode: str = "constant-sigma",
+    q: float = 4.0,
+    min_abs_f0: float = 0.01,
+) -> GaborFilterBank:
     """Build a Gabor filter bank whose center frequencies tile [-0.5, 0.5).
 
     Center frequencies are f0_i = -0.5 + i / N for i = 0 .. N-1, so the bank
     covers the whole complex baseband spectrum. N = 1 gives a single Gabor
     filter at f0 = -0.5.
 
-    Every filter has the same sigma (constant-sigma bank): the same time width
-    and the same bandwidth, so resolution is uniform across baseband, much like
-    a short-time Fourier transform with a Gaussian window.
+    Two ways to choose each filter's width sigma:
+
+    - **constant-sigma** (default): every filter has the same sigma, so the
+      same time width and the same bandwidth (1 / (2 pi sigma) cycles/sample).
+      Resolution is uniform across baseband, like a short-time Fourier
+      transform with a Gaussian window. A good fit for I/Q captures, where
+      frequency offsets from 0 Hz are just shifts and nothing makes high
+      frequencies special: channelizers, spectrum monitoring, STFT-style
+      analysis.
+    - **constant-Q**: sigma is tied to the center frequency so that every
+      filter spans Q cycles of its own f0 within one sigma: sigma = Q / |f0|.
+      Filters far from 0 Hz are short (sharp in time, broad in frequency);
+      filters near 0 Hz are long (sharp in frequency, smeared in time). This is
+      the wavelet-style trade-off used for audio, music (notes are spaced
+      logarithmically), seismic and vision signals, where relative bandwidth
+      matters. Because sigma -> infinity as f0 -> 0, |f0| is floored at
+      `min_abs_f0`, so the f0 = 0 filter gets sigma = Q / min_abs_f0
+      (400 samples at the defaults, 3201 taps). Filters in one constant-Q bank
+      have different lengths.
 
     Args:
         num_filters: N, the number of filters.
-        sigma: Gaussian envelope width in samples, shared by every filter.
+        sigma: envelope width in samples (constant-sigma mode).
         k: half-length in units of sigma.
+        mode: "constant-sigma" or "constant-q".
+        q: cycles per sigma (constant-Q mode).
+        min_abs_f0: floor on |f0| in cycles/sample when computing sigma (constant-Q mode).
     """
     center_freqs = -0.5 + np.arange(num_filters) / num_filters
-    sigmas = np.full(num_filters, float(sigma))
+    if mode == "constant-sigma":
+        sigmas = np.full(num_filters, float(sigma))
+    elif mode == "constant-q":
+        sigmas = q / np.maximum(np.abs(center_freqs), min_abs_f0)
+    else:
+        raise ValueError(f"mode must be 'constant-sigma' or 'constant-q', got {mode!r}")
     return GaborFilterBank(center_freqs, sigmas, k)

@@ -78,3 +78,24 @@ def test_bank_centers_are_evenly_spaced_across_baseband():
     assert np.all(bank.sigmas == 16)
     assert all(len(t) == 129 for t in bank.taps)
     assert np.all(bank.half_lengths == 64)
+
+
+def test_constant_q_bank_ties_sigma_to_center_frequency():
+    # In a constant-Q bank every Gabor filter spans the same number of cycles
+    # of its own center frequency within one sigma: sigma * |f0| = Q.
+    # High-frequency filters are therefore short (good time resolution) and
+    # low-frequency ones long (good frequency resolution), like a wavelet.
+    # At f0 = 0 that would need infinite sigma, so |f0| is floored at 0.01
+    # cycles/sample: there sigma = Q / 0.01 = 400 samples for Q = 4.
+    bank = gabor_filter_bank(num_filters=32, k=4, mode="constant-q", q=4, min_abs_f0=0.01)
+    effective_f0 = np.maximum(np.abs(bank.center_freqs), 0.01)
+    assert np.allclose(bank.sigmas * effective_f0, 4)
+    assert bank.sigmas[bank.nearest_index(0.0)] == pytest.approx(400)
+    assert bank.sigmas[0] == pytest.approx(8)  # f0 = -0.5: 4 / 0.5
+    # Lengths differ from filter to filter: +-ceil(k sigma) taps each.
+    assert len(bank.taps[0]) == 2 * 32 + 1
+
+
+def test_unknown_bank_mode_raises():
+    with pytest.raises(ValueError, match="constant-sigma"):
+        gabor_filter_bank(num_filters=4, mode="wavelet")

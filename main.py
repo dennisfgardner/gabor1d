@@ -80,7 +80,14 @@ def run(config: dict, output_root="outputs"):
     label = capture_label(meta)
 
     fb = config["filter_bank"]
-    bank = gabor_filter_bank(num_filters=fb["num_filters"], sigma=fb["sigma"], k=fb["k"])
+    bank = gabor_filter_bank(
+        num_filters=fb["num_filters"],
+        sigma=fb["sigma"],
+        k=fb["k"],
+        mode=fb["mode"],
+        q=fb["q"],
+        min_abs_f0=fb["min_abs_f0"],
+    )
     responses = apply_gabor_bank(iq, bank)
 
     figures = {"gabor_scalogram": plot_utils.plot_gabor_scalogram(responses, bank, sample_rate, label)}

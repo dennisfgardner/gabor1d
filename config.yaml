@@ -24,7 +24,11 @@ pri_us: 1024              # pulse repetition interval, microseconds
 # --- Gabor filter bank (normalized units) -----------------------------------
 filter_bank:
   num_filters: 32         # N center frequencies across [-0.5, 0.5); 1 = single Gabor filter
-  sigma: 16               # Gaussian envelope width, samples
+  mode: constant-sigma    # constant-sigma (same sigma for all, STFT-like)
+                          # or constant-q (sigma = q / |f0|, wavelet-like)
+  sigma: 16               # Gaussian envelope width, samples (constant-sigma)
+  q: 4                    # cycles of f0 per sigma (constant-q)
+  min_abs_f0: 0.01        # |f0| floor in cycles/sample, so the f0 = 0 filter has finite sigma (constant-q)
   k: 4                    # filter half-length in units of sigma (+-k sigma taps)
 
 # --- Plots ------------------------------------------------------------------
