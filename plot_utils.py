@@ -169,3 +169,40 @@ def plot_filter_responses(bank: GaborFilterBank, indices, sample_rate: float):
         _add_freq_khz_axis(ax_f, sample_rate)
     fig.suptitle("Gabor filters: time and frequency response")
     return fig
+
+
+def plot_bank_overlay(bank: GaborFilterBank, sample_rate: float):
+    """Every Gabor filter's magnitude frequency response on one axis.
+
+    Each curve is one filter's Gaussian passband. Together they show how the
+    Gabor filter bank tiles the baseband spectrum [-0.5, 0.5) cycles/sample:
+
+    - Spacing between peaks is the center-frequency step 1/N.
+    - Width of each bump is set by sigma (standard deviation 1/(2 pi sigma)).
+      Bumps much narrower than the spacing leave gaps: frequencies there
+      excite no filter strongly. Bumps much wider than the spacing overlap
+      heavily: neighbouring Gabor responses become nearly identical.
+    - Where neighbours cross is the frequency each pair "shares"; the dashed
+      black curve (sum of all responses) shows how evenly the bank covers baseband.
+    - In a constant-Q bank, bumps narrow toward 0 Hz and widen toward +-0.5.
+
+    Each curve is normalized to its own peak, so the shape, not the gain, is
+    compared (the raw peak gain is ~ sigma sqrt(2 pi), which differs between
+    filters in a constant-Q bank).
+    """
+    fig, ax = plt.subplots(figsize=(10, 4.5), layout="constrained")
+    total = None
+    for i, taps in enumerate(bank.taps):
+        freqs, response = _frequency_response(taps)
+        response = response / response.max()
+        total = response if total is None else total + response
+        ax.plot(freqs, response, lw=1, color=plt.cm.viridis(i / max(len(bank) - 1, 1)))
+    ax.plot(freqs, total, "k--", lw=1, label="sum of all filters")
+    ax.set_xlim(-0.5, 0.5)
+    ax.set_xlabel("frequency (cycles/sample)")
+    ax.set_ylabel("|G(f)| / peak")
+    ax.set_ylim(0, max(1.3, total.max() * 1.15))
+    ax.legend(loc="upper right")
+    _add_freq_khz_axis(ax, sample_rate)
+    ax.set_title(f"Gabor filter bank: {len(bank)} frequency responses")
+    return fig

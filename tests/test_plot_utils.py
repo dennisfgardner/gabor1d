@@ -52,3 +52,12 @@ def test_filter_responses_returns_a_figure(small_bank):
 def test_filter_responses_handles_a_single_filter():
     bank = gabor_filter_bank(num_filters=1, sigma=4, k=4)
     assert isinstance(plot_utils.plot_filter_responses(bank, [0], SAMPLE_RATE), Figure)
+
+
+def test_bank_overlay_returns_a_figure(small_bank):
+    assert isinstance(plot_utils.plot_bank_overlay(small_bank, SAMPLE_RATE), Figure)
+
+
+def test_bank_overlay_handles_constant_q():
+    bank = gabor_filter_bank(num_filters=8, k=4, mode="constant-q", q=4, min_abs_f0=0.05)
+    assert isinstance(plot_utils.plot_bank_overlay(bank, SAMPLE_RATE), Figure)
