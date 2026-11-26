@@ -93,6 +93,10 @@ def run(config: dict, output_root="outputs"):
     )
     name = meta["modulation_type"]
     label = capture_label(meta)
+    print(f"I/Q capture: {label}")
+    for key, value in meta.items():
+        if not key.startswith("torchsig_estimated_"):
+            print(f"  {key}: {value}")
     # Only constellation types (PSK/QAM/ASK/OOK) have discrete symbol points to highlight.
     is_constellation = MODULATION_TABLE[name]["kind"] == "constellation"
     symbol_spacing = meta["samples_per_symbol"] if is_constellation else None
@@ -126,7 +130,7 @@ def run(config: dict, output_root="outputs"):
         ),
     }
     toggles = config.get("plots", {})
-    figures = {name: build() for name, build in plot_builders.items() if toggles.get(name, True)}
+    figures = {plot_name: build() for plot_name, build in plot_builders.items() if toggles.get(plot_name, True)}
 
     if config.get("save_plots", False):
         out_dir = Path(output_root) / name
