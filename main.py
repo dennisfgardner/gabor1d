@@ -98,8 +98,8 @@ def run(config: dict, output_root="outputs"):
         if not key.startswith("torchsig_estimated_"):
             print(f"  {key}: {value}")
     # Only constellation types (PSK/QAM/ASK/OOK) have discrete symbol points to highlight.
-    is_constellation = MODULATION_TABLE[name]["kind"] == "constellation"
-    symbol_spacing = meta["samples_per_symbol"] if is_constellation else None
+    constellation_size = MODULATION_TABLE[name].get("constellation_size")
+    symbol_spacing = meta["samples_per_symbol"] if constellation_size else None
 
     fb = config["filter_bank"]
     bank = gabor_filter_bank(
@@ -119,14 +119,16 @@ def run(config: dict, output_root="outputs"):
     # Each entry builds one figure; config["plots"] toggles them by name.
     plot_builders = {
         "iq_time_series": lambda: plot_utils.plot_iq_time_series(iq, sample_rate, label),
-        "constellation": lambda: plot_utils.plot_constellation(iq, sample_rate, symbol_spacing, label),
+        "constellation": lambda: plot_utils.plot_constellation(
+            iq, sample_rate, symbol_spacing, constellation_size, label
+        ),
         "filter_responses": lambda: plot_utils.plot_filter_responses(bank, chosen, sample_rate),
         "bank_overlay": lambda: plot_utils.plot_bank_overlay(bank, sample_rate),
         "gabor_scalogram": lambda: plot_utils.plot_gabor_scalogram(responses, bank, sample_rate, label),
         "gabor_spectrum": lambda: plot_utils.plot_gabor_spectrum(iq, responses, bank, sample_rate, label),
         "magnitude_traces": lambda: plot_utils.plot_magnitude_traces(responses, bank, chosen, sample_rate, label),
         "f0_zero_constellation": lambda: plot_utils.plot_f0_zero_constellation(
-            responses, bank, sample_rate, symbol_spacing, label
+            responses, bank, sample_rate, symbol_spacing, constellation_size, label
         ),
     }
     toggles = config.get("plots", {})

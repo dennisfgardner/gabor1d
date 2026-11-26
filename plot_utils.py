@@ -14,6 +14,7 @@ Unit conventions:
 
 import matplotlib.pyplot as plt
 import numpy as np
+from scipy.cluster.vq import kmeans2
 
 from gen_1d_gabor import GaborFilterBank
 
@@ -45,6 +46,12 @@ def _add_freq_khz_axis(ax, sample_rate: float, axis: str = "x"):
         sec = ax.secondary_yaxis("right", functions=funcs)
         sec.set_ylabel("center frequency (kHz)")
     return sec
+
+
+def _filter_name(bank: GaborFilterBank, i: int, sample_rate: float) -> str:
+    """E.g. 'filter 18: f0 = +0.0625 cycles/sample (+62.5 kHz)'."""
+    f0 = bank.center_freqs[i]
+    return f"filter {i}: f0 = {f0:+.4f} cycles/sample ({f0 * sample_rate / 1e3:+.1f} kHz)"
 
 
 def _shade_edges(ax, num_samples: int, half_length: int):
@@ -151,7 +158,7 @@ def plot_filter_responses(bank: GaborFilterBank, indices, sample_rate: float):
             ax_t.axvline(x, color="0.4", ls=":", lw=0.8)
         ax_t.set_xlabel("tap n (samples)")
         ax_t.set_ylabel("amplitude")
-        ax_t.set_title(f"filter {i}: f0 = {f0:+.4f} cycles/sample ({f0 * sample_rate / 1e3:+.1f} kHz), σ = {sigma:g}")
+        ax_t.set_title(f"{_filter_name(bank, i, sample_rate)}, σ = {sigma:g}")
         ax_t.legend(loc="upper right", fontsize=7)
         _add_time_us_axis(ax_t, sample_rate)
 
@@ -254,39 +261,57 @@ def _symbol_times(num_samples: int, samples_per_symbol: float, offset: float) ->
     return np.arange(offset, num_samples - 1, samples_per_symbol)
 
 
-def find_symbol_timing_offset(iq: np.ndarray, samples_per_symbol: float) -> float:
-    """The timing offset in [0, samples_per_symbol) of the symbol instants.
+def _cluster_spread(points: np.ndarray, num_clusters: int) -> float:
+    """How loosely `points` fall into `num_clusters` clusters, relative to their power.
+
+    k-means groups the points into the expected number of constellation points
+    (seeded, best of a few starts); the spread is the mean squared distance
+    to the nearest cluster center divided by the mean power, so an offset
+    that merely pulls every point toward the origin does not look "tighter".
+    """
+    data = np.column_stack([points.real, points.imag])
+    best = np.inf
+    for seed in range(3):
+        centers, labels = kmeans2(data, num_clusters, minit="++", seed=seed)
+        best = min(best, np.mean(np.sum((data - centers[labels]) ** 2, axis=1)))
+    return float(best / np.mean(np.abs(points) ** 2))
+
+
+def find_symbol_timing_offset(
+    iq: np.ndarray, samples_per_symbol: float, constellation_size: int, step: float = 0.1
+) -> float:
+    """The timing offset in [0, samples_per_symbol) where symbol samples cluster tightest.
 
     This is a simple form of what a receiver's timing recovery does. Symbol
     instants fall every `samples_per_symbol` samples (possibly fractional), but
     pulse-shaping filters and resampling delay the signal by an unknown amount,
     so the first instant is not at sample 0.
 
-    Between symbol instants the pulse-shaped waveform is a blend of
-    neighbouring symbols and is pulled in toward the origin; at the symbol
-    instants it reaches out to the constellation points, where the clusters are
-    tightest and the "eye" is most open. So the instantaneous power |x[n]|^2
-    rises and falls once per symbol, peaking at the symbol instants. The
-    Oerder & Meyr estimator finds that peak from the phase of the power's
-    component at the symbol rate:
-
-        offset = -(samples_per_symbol / 2 pi) * angle( sum_n |x[n]|^2 exp(-j 2 pi n / samples_per_symbol) )
-
-    It needs no knowledge of the constellation (BPSK, QPSK, QAM and OOK alike),
-    resolves fractions of a sample, and uses every sample. The outer 5 % of the
-    capture is ignored, where pulse-shaping start-up and wind-down distort symbols.
+    We try offsets on a grid of `step` samples across one symbol period,
+    sample the capture at offset + k * samples_per_symbol (interpolating
+    between samples), and keep the offset whose points fall most tightly into
+    `constellation_size` clusters (2 for BPSK and OOK, 4 for QPSK, 16 or 64
+    for QAM). Telling the search how many clusters to expect matters: at some
+    wrong offsets a pulse-shaped signal also lands on a grid of tight points,
+    just many more of them, each a blend of neighbouring symbols. The outer
+    5 % of the capture is ignored, where pulse-shaping start-up and wind-down
+    distort symbols.
     """
-    n = np.arange(iq.size)
-    keep = (n >= 0.05 * iq.size) & (n <= 0.95 * iq.size)
-    power = np.abs(iq[keep]) ** 2
-    cycle = np.sum(power * np.exp(-2j * np.pi * n[keep] / samples_per_symbol))
-    return float((-samples_per_symbol / (2 * np.pi) * np.angle(cycle)) % samples_per_symbol)
+    margin = 0.05 * iq.size
+    offsets = np.arange(0.0, samples_per_symbol, step)
+    spreads = []
+    for offset in offsets:
+        times = _symbol_times(iq.size, samples_per_symbol, offset)
+        times = times[(times >= margin) & (times <= iq.size - 1 - margin)]
+        spreads.append(_cluster_spread(_sample_at(iq, times), constellation_size))
+    return float(offsets[int(np.argmin(spreads))])
 
 
 def plot_constellation(
     iq: np.ndarray,
     sample_rate: float,
     samples_per_symbol: float | None = None,
+    constellation_size: int | None = None,
     label: str | None = None,
     title: str = "Constellation of the I/Q capture",
 ):
@@ -296,9 +321,10 @@ def plot_constellation(
     With SRRC pulse shaping those paths curve between the ideal symbol points;
     with rectangular pulses the points sit still for a symbol and then jump.
 
-    When `samples_per_symbol` is given (PSK/QAM/ASK/OOK), the samples at the
-    symbol instants are highlighted. Their timing offset is found automatically
-    as the one that clusters the points most tightly (see
+    When `samples_per_symbol` and `constellation_size` are given
+    (PSK/QAM/ASK/OOK), the samples at the symbol instants are highlighted.
+    Their timing offset is found automatically as the one that clusters the
+    points most tightly into `constellation_size` points (see
     `find_symbol_timing_offset`): that is what a receiver's timing recovery
     does before deciding which symbol was sent. The highlighted points form the
     textbook constellation: 2 points for BPSK, 4 for QPSK, 16/64 squares for
@@ -313,8 +339,8 @@ def plot_constellation(
     """
     fig, ax = plt.subplots(figsize=(7, 7), layout="constrained")
     ax.plot(iq.real, iq.imag, ".", ms=2, alpha=0.15, color="C0", label="every sample")
-    if samples_per_symbol:
-        offset = find_symbol_timing_offset(iq, samples_per_symbol)
+    if samples_per_symbol and constellation_size:
+        offset = find_symbol_timing_offset(iq, samples_per_symbol, constellation_size)
         points = _sample_at(iq, _symbol_times(iq.size, samples_per_symbol, offset))
         ax.plot(points.real, points.imag, ".", ms=6, color="C3", label=f"symbol instants (offset {offset:.1f} samples)")
     ax.axhline(0, color="0.7", lw=0.5)
@@ -418,11 +444,10 @@ def plot_magnitude_traces(
     n = np.arange(num_samples)
     fig, axes = plt.subplots(len(indices), 1, figsize=(11, 2.4 * len(indices)), sharex=True, layout="constrained", squeeze=False)
     for ax, i in zip(axes[:, 0], indices):
-        f0 = bank.center_freqs[i]
         ax.plot(n, np.abs(responses[i]), lw=0.8)
         _shade_edges(ax, num_samples, int(bank.half_lengths[i]))
         ax.set_ylabel("|Gabor response|")
-        ax.set_title(f"filter {i}: f0 = {f0:+.4f} cycles/sample ({f0 * sample_rate / 1e3:+.1f} kHz)", fontsize=9)
+        ax.set_title(_filter_name(bank, i, sample_rate), fontsize=9)
         ax.set_ylim(bottom=0)
     axes[0, 0].set_xlim(0, num_samples - 1)
     _add_time_us_axis(axes[0, 0], sample_rate)
@@ -436,6 +461,7 @@ def plot_f0_zero_constellation(
     bank: GaborFilterBank,
     sample_rate: float,
     samples_per_symbol: float | None = None,
+    constellation_size: int | None = None,
     label: str | None = None,
 ):
     """Constellation of the Gabor response of the filter nearest f0 = 0.
@@ -466,6 +492,7 @@ def plot_f0_zero_constellation(
         response,
         sample_rate,
         samples_per_symbol,
+        constellation_size,
         label,
         title=f"f0 = {f0:+.3f} Gabor response, σ = {sigma:g}",
     )

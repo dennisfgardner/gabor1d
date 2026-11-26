@@ -108,29 +108,35 @@ from torchsig.utils.signal_building import lookup_signal_generator_by_string
 
 
 # The curated modulation types. "family" is the textbook family; "kind" picks
-# how the capture is generated and how samples per symbol is computed.
+# how the capture is generated and how samples per symbol is computed;
+# "constellation_size" is the number of constellation points (constellation kinds only).
 MODULATION_TABLE = {
     "bpsk": {
+        "constellation_size": 2,
         "family": "PSK",
         "kind": "constellation",
         "where_you_find_it": "GPS L1 C/A, deep-space telemetry, 802.11a/g lowest rate, RFID backscatter",
     },
     "qpsk": {
+        "constellation_size": 4,
         "family": "PSK",
         "kind": "constellation",
         "where_you_find_it": "Satellite TV (DVB-S), LTE/5G control channels, CDMA, Iridium",
     },
     "16qam": {
+        "constellation_size": 16,
         "family": "QAM",
         "kind": "constellation",
         "where_you_find_it": "LTE/5G data, Wi-Fi 802.11a/g/n mid rates, microwave backhaul",
     },
     "64qam": {
+        "constellation_size": 64,
         "family": "QAM",
         "kind": "constellation",
         "where_you_find_it": "Wi-Fi 802.11a/g/n top rates, DOCSIS cable modems, LTE, digital cable TV",
     },
     "ook": {
+        "constellation_size": 2,
         "family": "ASK/OOK",
         "kind": "constellation",
         "where_you_find_it": "433/315 MHz key fobs, garage door openers, weather sensors, Morse code",
@@ -200,7 +206,10 @@ class FixedPulseShapeConstellationGenerator(ConstellationSignalGenerator):
         data = constellation_modulator(
             self["constellation_name"], pulse_shape, bandwidth, self["sample_rate"], num_samples, alpha, self.random_generator
         )
-        return Signal(data=data, center_freq=0, bandwidth=bandwidth, pulse_shape_name=pulse_shape, alpha_rolloff=alpha)
+        # Pulse shape and alpha are our own settings, reported in our metadata,
+        # so they are not attached to the TorchSig Signal (whose fields end up
+        # under torchsig_estimated_* names).
+        return Signal(data=data, center_freq=0, bandwidth=bandwidth)
 
 
 class RecordedParamsFSKGenerator(FSKSignalGenerator):
@@ -218,11 +227,11 @@ class RecordedParamsFSKGenerator(FSKSignalGenerator):
         )
         bandwidth = self.random_generator.integers(low=self["bandwidth_min"], high=self["bandwidth_max"] + 1)
         size, fsk_type = self["constellation_size"], self["fsk_type"]
-        mod_idx, bt, span = fsk_random_params(fsk_type, copy.deepcopy(self.random_generator))
-        gamma = fsk_bandwidth_symbol_product(size, mod_idx, bt, span)
+        modulation_index, bt, span = fsk_random_params(fsk_type, copy.deepcopy(self.random_generator))
+        gamma = fsk_bandwidth_symbol_product(size, modulation_index, bt, span)
         data = fsk_modulator(size, fsk_type, bandwidth, self["sample_rate"], num_samples, self.random_generator)
         return Signal(
-            data=data, center_freq=0, bandwidth=bandwidth, fsk_modulation_index=mod_idx, fsk_bt=bt, fsk_gamma=gamma
+            data=data, center_freq=0, bandwidth=bandwidth, fsk_modulation_index=modulation_index, fsk_bt=bt, fsk_gamma=gamma
         )
 
 

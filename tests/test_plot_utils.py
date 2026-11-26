@@ -93,17 +93,59 @@ def raised_cosine_qpsk(samples_per_symbol, delay, num_symbols=400, beta=0.35, se
 def test_timing_offset_search_finds_the_true_symbol_instants(samples_per_symbol, delay):
     # Timing recovery: a receiver does not know where in each symbol period
     # the symbol instants fall. Trying every offset within one symbol and
-    # keeping the one where the sampled points cluster tightest recovers them.
+    # keeping the one where the sampled points cluster tightest (into the 4
+    # QPSK points) recovers them.
     # Samples per symbol may be fractional (7.5): offsets are then resolved
     # between samples by interpolation.
     iq = raised_cosine_qpsk(samples_per_symbol, delay)
-    offset = plot_utils.find_symbol_timing_offset(iq, samples_per_symbol)
+    offset = plot_utils.find_symbol_timing_offset(iq, samples_per_symbol, constellation_size=4)
     error = (offset - delay + samples_per_symbol / 2) % samples_per_symbol - samples_per_symbol / 2
     assert abs(error) <= 0.3
 
 
+@pytest.mark.parametrize("samples_per_symbol, delay", [(10, 3), (10, 0), (7.5, 2.0)])
+def test_timing_offset_with_rectangular_pulses_avoids_transitions(samples_per_symbol, delay):
+    # With ideal rectangular pulses each symbol is held flat for a whole
+    # symbol period, so every offset inside the period gives perfect clusters;
+    # only interpolating across a transition (where the waveform jumps) smears
+    # them. So at the chosen offset every sampled point must sit exactly on a
+    # QPSK point.
+    rng = np.random.default_rng(3)
+    symbols = (rng.choice([-1, 1], 400) + 1j * rng.choice([-1, 1], 400)) / np.sqrt(2)
+    n = np.arange(int(400 * samples_per_symbol))
+    index = np.clip(np.floor((n - delay) / samples_per_symbol).astype(int), 0, 399)
+    iq = symbols[index]
+    offset = plot_utils.find_symbol_timing_offset(iq, samples_per_symbol, constellation_size=4)
+    times = np.arange(offset, iq.size - 1, samples_per_symbol)
+    points = np.interp(times, n, iq.real) + 1j * np.interp(times, n, iq.imag)
+    assert np.allclose(np.abs(points.real), 1 / np.sqrt(2))
+    assert np.allclose(np.abs(points.imag), 1 / np.sqrt(2))
+
+
+@pytest.mark.parametrize("pulse_shape", ["srrc", "rectangular"])
+def test_timing_offset_on_torchsig_qpsk_gives_four_tight_clusters(pulse_shape):
+    # On a real QPSK capture, the symbol instants found should fall into four
+    # tight clusters, one per quadrant: every point within a small distance of
+    # its quadrant's mean. (SRRC alone is not a Nyquist pulse, so its clusters
+    # keep some spread; rectangular pulses ring after TorchSig's resampling.)
+    from gen_iq_data import generate_iq_capture
+
+    iq, meta = generate_iq_capture(modulation_type="qpsk", pulse_shape=pulse_shape, seed=7)
+    sps = meta["samples_per_symbol"]
+    offset = plot_utils.find_symbol_timing_offset(iq, sps, constellation_size=4)
+    times = np.arange(offset, iq.size - 1, sps)
+    times = times[(times > 0.05 * iq.size) & (times < 0.95 * iq.size)]
+    points = np.interp(times, np.arange(iq.size), iq.real) + 1j * np.interp(times, np.arange(iq.size), iq.imag)
+    quadrant = (points.real > 0) * 2 + (points.imag > 0)
+    for q in range(4):
+        cluster = points[quadrant == q]
+        assert np.max(np.abs(cluster - cluster.mean())) < 0.35
+
+
 def test_constellation_returns_a_figure(small_capture):
-    fig = plot_utils.plot_constellation(small_capture, SAMPLE_RATE, samples_per_symbol=10.0, label="qpsk, clean signal")
+    fig = plot_utils.plot_constellation(
+        small_capture, SAMPLE_RATE, samples_per_symbol=10.0, constellation_size=4, label="qpsk, clean signal"
+    )
     assert isinstance(fig, Figure)
 
 
@@ -139,8 +181,10 @@ def test_magnitude_traces_returns_a_figure(small_capture, small_bank):
     assert isinstance(fig, Figure)
 
 
-@pytest.mark.parametrize("samples_per_symbol", [10.0, None])
-def test_f0_zero_constellation_returns_a_figure(small_capture, small_bank, samples_per_symbol):
+@pytest.mark.parametrize("samples_per_symbol, constellation_size", [(10.0, 4), (None, None)])
+def test_f0_zero_constellation_returns_a_figure(small_capture, small_bank, samples_per_symbol, constellation_size):
     responses = apply_gabor_bank(small_capture, small_bank)
-    fig = plot_utils.plot_f0_zero_constellation(responses, small_bank, SAMPLE_RATE, samples_per_symbol, label="x")
+    fig = plot_utils.plot_f0_zero_constellation(
+        responses, small_bank, SAMPLE_RATE, samples_per_symbol, constellation_size, label="x"
+    )
     assert isinstance(fig, Figure)

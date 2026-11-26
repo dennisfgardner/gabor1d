@@ -133,6 +133,9 @@ def test_torchsig_values_appear_only_under_estimated_keys(qpsk):
     _, meta = qpsk
     foreign = {k for k in meta if k not in OUR_KEYS and not k.startswith("torchsig_estimated_")}
     assert foreign == set()
+    # And the reverse: values we set ourselves are never relabeled as estimates.
+    assert "torchsig_estimated_pulse_shape_name" not in meta
+    assert "torchsig_estimated_alpha_rolloff" not in meta
     assert "torchsig_estimated_bandwidth" in meta
     assert meta["bandwidth"] == 100e3
 
@@ -202,7 +205,7 @@ def test_gmsk_has_modulation_index_one_half():
 
 
 @pytest.mark.parametrize("seed", [0, 1, 2, 3])
-def test_2fsk_samples_per_symbol_matches_the_waveform(seed):
+def test_2fsk_samples_per_symbol_matches_the_capture(seed):
     # Check samples per symbol against the signal itself. In 2FSK the
     # instantaneous frequency (the phase step between consecutive samples) is
     # either positive or negative, flipping only at symbol boundaries. So the
