@@ -111,6 +111,7 @@ def run(config: dict, output_root="outputs"):
 
     # Each entry builds one figure; config["plots"] toggles them by name.
     plot_builders = {
+        "iq_time_series": lambda: plot_utils.plot_iq_time_series(iq, sample_rate, label),
         "filter_responses": lambda: plot_utils.plot_filter_responses(bank, chosen, sample_rate),
         "bank_overlay": lambda: plot_utils.plot_bank_overlay(bank, sample_rate),
         "gabor_scalogram": lambda: plot_utils.plot_gabor_scalogram(responses, bank, sample_rate, label),

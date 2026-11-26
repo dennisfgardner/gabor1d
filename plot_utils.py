@@ -206,3 +206,39 @@ def plot_bank_overlay(bank: GaborFilterBank, sample_rate: float):
     _add_freq_khz_axis(ax, sample_rate)
     ax.set_title(f"Gabor filter bank: {len(bank)} frequency responses")
     return fig
+
+
+def plot_iq_time_series(iq: np.ndarray, sample_rate: float, label: str | None = None):
+    """The raw I/Q capture against time: I, Q and magnitude.
+
+    Top panel: the in-phase (I, real part) and quadrature (Q, imaginary part)
+    waveforms. Together they are one complex number per sample; neither alone
+    is "the signal". Bottom panel: the magnitude |x| = sqrt(I^2 + Q^2), the
+    instantaneous amplitude (envelope).
+
+    What to look for:
+
+    - PSK/QAM with SRRC pulses: I and Q wander smoothly between symbol values,
+      and |x| dips whenever the waveform passes near the origin. QPSK and BPSK
+      do not have constant |x| once pulse-shaped.
+    - FSK, GMSK and LFM pulses: constant |x| (pure phase/frequency modulation);
+      the information is in how fast I and Q rotate.
+    - OOK and LFM pulse: |x| switches on and off.
+    - OFDM: noise-like I and Q with a large peak-to-average |x|.
+    - AM-DSB: |x| follows the message around a carrier level.
+
+    The whole capture is shown; zoom in to see individual symbols.
+    """
+    n = np.arange(iq.size)
+    fig, (ax_iq, ax_mag) = plt.subplots(2, 1, figsize=(11, 5.5), sharex=True, layout="constrained")
+    ax_iq.plot(n, iq.real, lw=0.7, label="I (real)")
+    ax_iq.plot(n, iq.imag, lw=0.7, label="Q (imag)")
+    ax_iq.set_ylabel("amplitude")
+    ax_iq.legend(loc="upper right")
+    _add_time_us_axis(ax_iq, sample_rate)
+    ax_iq.set_title(_title("I/Q capture: time series", label))
+    ax_mag.plot(n, np.abs(iq), lw=0.7, color="k")
+    ax_mag.set_ylabel("|x| (magnitude)")
+    ax_mag.set_xlabel("time (samples)")
+    ax_mag.set_xlim(0, iq.size - 1)
+    return fig

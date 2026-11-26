@@ -61,3 +61,8 @@ def test_bank_overlay_returns_a_figure(small_bank):
 def test_bank_overlay_handles_constant_q():
     bank = gabor_filter_bank(num_filters=8, k=4, mode="constant-q", q=4, min_abs_f0=0.05)
     assert isinstance(plot_utils.plot_bank_overlay(bank, SAMPLE_RATE), Figure)
+
+
+def test_iq_time_series_returns_a_figure(small_capture):
+    fig = plot_utils.plot_iq_time_series(small_capture, SAMPLE_RATE, label="qpsk, noisy capture")
+    assert isinstance(fig, Figure)
