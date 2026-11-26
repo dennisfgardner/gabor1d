@@ -55,17 +55,26 @@ def test_filter_length_is_plus_minus_k_sigma():
 
 def test_bank_of_one_is_a_single_gabor_filter():
     # N = 1 is not a special case: it is a Gabor filter bank holding one
-    # Gabor filter. With centers at -0.5 + i/N, that single filter sits at
-    # f0 = -0.5 (the band edge). Studying one filter uses the same code path.
+    # Gabor filter. Every bank has a filter at 0 Hz, so that single filter
+    # sits at f0 = 0, the middle of baseband, where the I/Q capture's signal
+    # is. Studying one filter uses the same code path.
     bank = gabor_filter_bank(num_filters=1, sigma=16, k=4)
     assert len(bank) == 1
     assert len(bank.taps) == 1
-    assert bank.center_freqs.tolist() == [-0.5]
+    assert bank.center_freqs.tolist() == [0.0]
+
+
+def test_odd_banks_are_symmetric_around_zero():
+    # Centers are (i - floor(N/2)) / N: one filter at 0 Hz and the rest
+    # stepping out by 1/N on either side. For N = 3: -1/3, 0, +1/3.
+    bank = gabor_filter_bank(num_filters=3, sigma=16, k=4)
+    assert np.allclose(bank.center_freqs, [-1 / 3, 0.0, 1 / 3])
 
 
 def test_bank_centers_are_evenly_spaced_across_baseband():
     # The default bank tiles the whole complex baseband spectrum [-0.5, 0.5)
-    # cycles/sample with N evenly spaced center frequencies, -0.5 + i/N.
+    # cycles/sample with N evenly spaced center frequencies, (i - floor(N/2)) / N,
+    # one of them at exactly 0 Hz. For even N this runs from -0.5 upward.
     # For N = 32 the spacing is 1/32 = 0.03125 cycles/sample, i.e.
     # 31.25 kHz at a 1 MHz sample rate. Note +0.5 itself is *not* included:
     # in sampled data +0.5 and -0.5 cycles/sample are the same frequency.
@@ -74,6 +83,7 @@ def test_bank_centers_are_evenly_spaced_across_baseband():
     assert bank.center_freqs[0] == pytest.approx(-0.5)
     assert bank.center_freqs[-1] == pytest.approx(0.5 - 1 / 32)
     assert np.allclose(np.diff(bank.center_freqs), 1 / 32)
+    assert bank.center_freqs[16] == 0.0
     # A constant-sigma bank uses the same width (and therefore length) for all.
     assert np.all(bank.sigmas == 16)
     assert all(len(t) == 129 for t in bank.taps)

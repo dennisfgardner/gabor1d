@@ -28,8 +28,9 @@ One run:
 1. generates one I/Q capture of the chosen **modulation type** (default
    `qpsk`, 1 MHz sample rate, 100 kHz bandwidth, 4096 samples) and prints its
    metadata;
-2. builds a Gabor filter bank (default 32 filters across [−0.5, 0.5)
-   cycles/sample, σ = 16 samples, ±4σ taps);
+2. builds a Gabor filter bank (default 32 filters spaced 1/32 apart across
+   [−0.5, 0.5) cycles/sample, always including one at 0 Hz; σ = 16 samples,
+   ±4σ taps);
 3. convolves the capture with every Gabor filter (centered, same length) to
    get one **Gabor response** per filter;
 4. opens all plots together: I/Q time series, constellation, per-filter time
@@ -54,7 +55,7 @@ them from a notebook. Things to try:
 - `filter_bank.sigma`: 4 vs 64 shows the time–frequency trade-off (try it
   with `lfm-pulse`); with QPSK it also changes the f₀ = 0 constellation.
 - `filter_bank.mode: constant-q`: wavelet-style bank instead of STFT-style.
-- `filter_bank.num_filters: 1`: study a single Gabor filter.
+- `filter_bank.num_filters: 1`: study a single Gabor filter (centered at 0 Hz).
 - `plots.*`: turn individual plots off. `save_plots: true` writes PNGs to
   `outputs/<modulation_type>/` (git-ignored).
 

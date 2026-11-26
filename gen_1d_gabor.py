@@ -89,9 +89,12 @@ def gabor_filter_bank(
 ) -> GaborFilterBank:
     """Build a Gabor filter bank whose center frequencies tile [-0.5, 0.5).
 
-    Center frequencies are f0_i = -0.5 + i / N for i = 0 .. N-1, so the bank
-    covers the whole complex baseband spectrum. N = 1 gives a single Gabor
-    filter at f0 = -0.5.
+    Center frequencies are f0_i = (i - floor(N/2)) / N for i = 0 .. N-1:
+    evenly spaced 1/N apart across [-0.5, 0.5), so the bank covers the whole
+    complex baseband spectrum, with one filter always at exactly 0 Hz, where
+    the I/Q capture's signal sits. For even N (e.g. the default 32) that is
+    -0.5, -0.5 + 1/N, ..., 0.5 - 1/N. For odd N the bank is symmetric around
+    0 Hz. N = 1 gives a single Gabor filter at f0 = 0.
 
     Two ways to choose each filter's width sigma:
 
@@ -121,7 +124,7 @@ def gabor_filter_bank(
         q: cycles per sigma (constant-Q mode).
         min_abs_f0: floor on |f0| in cycles/sample when computing sigma (constant-Q mode).
     """
-    center_freqs = -0.5 + np.arange(num_filters) / num_filters
+    center_freqs = (np.arange(num_filters) - num_filters // 2) / num_filters
     if mode == "constant-sigma":
         sigmas = np.full(num_filters, float(sigma))
     elif mode == "constant-q":
