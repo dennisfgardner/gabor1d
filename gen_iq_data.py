@@ -41,11 +41,37 @@ TorchSig sets the symbol rate equal to the requested bandwidth, so
 samples per symbol = sample_rate / bandwidth (1 MHz / 100 kHz = 10).
 It is reported as a float: TorchSig modulates at 4 samples per symbol and then
 *resamples* to the requested rate, so it is generally not an integer.
+
+The formula depends on the family:
+
+- PSK / QAM / ASK / OOK: symbol rate = bandwidth, so
+  samples per symbol = sample_rate / bandwidth.
+- FSK / GFSK / GMSK: the tones are spread apart (by the modulation index), so
+  the same bandwidth holds a slower symbol stream. TorchSig sizes it with an
+  empirical factor gamma = occupied bandwidth / symbol rate, from
+  `torchsig.signals.builders.fsk.fsk_bandwidth_symbol_product` (TorchSig 2.2.0):
+      gamma = a * M * h + b * (1 - 1/M)
+  with M the number of tones, h the modulation index, and (a, b) = (0.95, 0.70)
+  for rectangular frequency pulses (FSK) or a = 0.55 + 0.65 BT, b = 1.10 BT for
+  Gaussian ones (GFSK, GMSK; BT floored at 1 / (3 * filter span)). Then
+      symbol rate = bandwidth / gamma,
+      samples per symbol = sample_rate * gamma / bandwidth.
+  h (and BT, span) are drawn at random per capture by TorchSig: FSK h is 1.0 or
+  U(0.7, 1.01); GFSK h ~ U(0.1, 0.5); GMSK h = 0.5. They are recorded in the
+  metadata (`fsk_modulation_index`, `fsk_bt`, `fsk_gamma`).
 """
+
+import copy
 
 import numpy as np
 from torchsig.datasets.datasets import TorchSigIterableDataset
 from torchsig.signals.builders.constellation import ConstellationSignalGenerator, constellation_modulator
+from torchsig.signals.builders.fsk import (
+    FSKSignalGenerator,
+    fsk_bandwidth_symbol_product,
+    fsk_modulator,
+    fsk_random_params,
+)
 from torchsig.signals.signal_types import Signal
 from torchsig.utils.defaults import TorchSigDefaults
 
@@ -78,6 +104,21 @@ MODULATION_TABLE = {
         "kind": "constellation",
         "where_you_find_it": "433/315 MHz key fobs, garage door openers, weather sensors, Morse code",
     },
+    "2fsk": {
+        "family": "FSK",
+        "kind": "fsk",
+        "where_you_find_it": "POCSAG pagers, ISM-band telemetry and remote sensors, early modems (Bell 103)",
+    },
+    "2gfsk": {
+        "family": "FSK",
+        "kind": "fsk",
+        "where_you_find_it": "Bluetooth Classic and Bluetooth Low Energy, DECT cordless phones",
+    },
+    "2gmsk": {
+        "family": "FSK",
+        "kind": "fsk",
+        "where_you_find_it": "GSM cellular, AIS ship tracking",
+    },
 }
 
 
@@ -107,6 +148,59 @@ class FixedPulseShapeConstellationGenerator(ConstellationSignalGenerator):
             self["constellation_name"], pulse_shape, bandwidth, self["sample_rate"], num_samples, alpha, self.random_generator
         )
         return Signal(data=data, center_freq=0, bandwidth=bandwidth, pulse_shape_name=pulse_shape, alpha_rolloff=alpha)
+
+
+class RecordedParamsFSKGenerator(FSKSignalGenerator):
+    """TorchSig's FSK generator, recording the random parameters it draws.
+
+    `fsk_modulator` draws (modulation index, BT, filter span) from the random
+    generator as its first step but does not return them. We preview those
+    draws on an identical copy of the generator's random state, so the
+    metadata can report the exact gamma used. The capture itself is unchanged.
+    """
+
+    def generate(self) -> Signal:
+        num_samples = self.random_generator.integers(
+            low=self["signal_duration_in_samples_min"], high=self["signal_duration_in_samples_max"] + 1
+        )
+        bandwidth = self.random_generator.integers(low=self["bandwidth_min"], high=self["bandwidth_max"] + 1)
+        size, fsk_type = self["constellation_size"], self["fsk_type"]
+        mod_idx, bt, span = fsk_random_params(fsk_type, copy.deepcopy(self.random_generator))
+        gamma = fsk_bandwidth_symbol_product(size, mod_idx, bt, span)
+        data = fsk_modulator(size, fsk_type, bandwidth, self["sample_rate"], num_samples, self.random_generator)
+        return Signal(
+            data=data, center_freq=0, bandwidth=bandwidth, fsk_modulation_index=mod_idx, fsk_bt=bt, fsk_gamma=gamma
+        )
+
+
+def _make_generator(modulation_type, pulse_shape, alpha):
+    """The TorchSig signal generator for one curated modulation type."""
+    kind = MODULATION_TABLE[modulation_type]["kind"]
+    if kind == "constellation":
+        return FixedPulseShapeConstellationGenerator(
+            metadata={"constellation_name": modulation_type, "pulse_shape_name": pulse_shape, "alpha_rolloff": alpha}
+        )
+    if kind == "fsk":
+        size = int(modulation_type[0])
+        return RecordedParamsFSKGenerator(metadata={"constellation_size": size, "fsk_type": modulation_type[1:]})
+    raise AssertionError(f"no generator for kind {kind!r}")
+
+
+def _symbol_metadata(modulation_type, sample_rate, bandwidth, component):
+    """Symbol rate, samples per symbol and family-specific values (see module docstring)."""
+    kind = MODULATION_TABLE[modulation_type]["kind"]
+    if kind == "constellation":
+        return {"symbol_rate": bandwidth, "samples_per_symbol": sample_rate / bandwidth}
+    if kind == "fsk":
+        gamma = float(component["fsk_gamma"])
+        return {
+            "symbol_rate": bandwidth / gamma,
+            "samples_per_symbol": sample_rate * gamma / bandwidth,
+            "fsk_modulation_index": float(component["fsk_modulation_index"]),
+            "fsk_bt": None if component["fsk_bt"] is None else float(component["fsk_bt"]),
+            "fsk_gamma": gamma,
+        }
+    raise AssertionError(f"no symbol metadata for kind {kind!r}")
 
 
 def _pinned_dataset(signal_generator, sample_rate, bandwidth, num_samples, seed):
@@ -161,20 +255,22 @@ def generate_iq_capture(
         bandwidth: Hz; the signal bandwidth passed to TorchSig.
         num_samples: capture length in samples.
         seed: random seed; the same seed gives a bit-identical capture.
-        pulse_shape: "srrc" or "rectangular" (constellation types only).
+        pulse_shape: "srrc" or "rectangular". Constellation types only; ignored
+            (and reported as None) for FSK, OFDM, AM and LFM pulse.
         alpha_rolloff: SRRC rolloff in (0, 1); ignored for rectangular.
 
     Returns:
         (iq, metadata): `iq` is a complex128 array of `num_samples` samples with
         unit average power; `metadata` is a dict of our own values.
     """
-    _check_modulation_type(modulation_type)
+    entry = _check_modulation_type(modulation_type)
     if pulse_shape not in ("srrc", "rectangular"):
         raise ValueError(f"pulse_shape must be 'srrc' or 'rectangular', got {pulse_shape!r}")
-    alpha = alpha_rolloff if pulse_shape == "srrc" else None
-    generator = FixedPulseShapeConstellationGenerator(
-        metadata={"constellation_name": modulation_type, "pulse_shape_name": pulse_shape, "alpha_rolloff": alpha}
-    )
+    if entry["kind"] == "constellation":
+        alpha = alpha_rolloff if pulse_shape == "srrc" else None
+    else:
+        pulse_shape = alpha = None
+    generator = _make_generator(modulation_type, pulse_shape, alpha)
     dataset = _pinned_dataset(generator, sample_rate, bandwidth, num_samples, seed)
     sample = next(dataset)
 
@@ -201,11 +297,13 @@ def generate_iq_capture(
         "seed": seed,
         "pulse_shape": pulse_shape,
         "alpha_rolloff": alpha,
-        "symbol_rate": bandwidth,
-        "samples_per_symbol": sample_rate / bandwidth,
+        **_symbol_metadata(modulation_type, sample_rate, bandwidth, component),
     }
     # TorchSig's own values (including its overwritten bandwidth estimate) are
-    # kept only under torchsig_estimated_* names, never as ground truth.
+    # kept only under torchsig_estimated_* names, never as ground truth. The
+    # exact values our FSK subclass recorded are already in `metadata`.
     for key in component.keys():
+        if key.startswith("fsk_"):
+            continue
         metadata[f"torchsig_estimated_{key}"] = component[key]
     return iq, metadata

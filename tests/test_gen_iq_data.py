@@ -121,6 +121,7 @@ OUR_KEYS = {
     "modulation_type", "sample_rate", "bandwidth", "num_samples", "raw_power",
     "seed", "pulse_shape", "alpha_rolloff", "symbol_rate", "samples_per_symbol",
     "snr_db", "label", "pulse_width_us", "pri_us",
+    "fsk_modulation_index", "fsk_bt", "fsk_gamma",
 }
 
 
@@ -164,3 +165,52 @@ def test_unknown_modulation_type_raises_a_clear_error():
     with pytest.raises(ValueError, match="qpsk") as excinfo:
         capture(modulation_type="8psk")
     assert "8psk" in str(excinfo.value)
+
+
+FSK_TYPES = ["2fsk", "2gfsk", "2gmsk"]
+
+
+@pytest.mark.parametrize("modulation_type", FSK_TYPES)
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_fsk_types_have_unit_power_and_gamma_samples_per_symbol(modulation_type, seed):
+    # For the FSK family TorchSig does not set symbol rate = bandwidth. The
+    # tones are spread apart by the modulation index, so the same bandwidth
+    # holds a *slower* symbol stream. TorchSig sizes it with an empirical
+    # factor gamma (occupied bandwidth / symbol rate):
+    #     symbol rate        = bandwidth / gamma
+    #     samples per symbol = sample_rate * gamma / bandwidth
+    # gamma depends on the (randomly drawn) modulation index and, for Gaussian
+    # types, the BT product, so the generator reports them all.
+    iq, meta = capture(modulation_type=modulation_type, seed=seed)
+    assert np.mean(np.abs(iq) ** 2) == pytest.approx(1.0, rel=1e-9)
+    assert 0 < meta["fsk_gamma"] < 3
+    assert meta["symbol_rate"] == pytest.approx(100e3 / meta["fsk_gamma"])
+    assert meta["samples_per_symbol"] == pytest.approx(1e6 * meta["fsk_gamma"] / 100e3)
+    # Pulse-shape settings do not apply to FSK.
+    assert meta["pulse_shape"] is None
+    assert meta["alpha_rolloff"] is None
+
+
+def test_gmsk_has_modulation_index_one_half():
+    # MSK and GMSK are FSK with modulation index exactly 0.5: the tones are
+    # half a symbol rate apart, the closest spacing that keeps them orthogonal.
+    # gamma for 2gmsk = (0.55 + 0.65 BT) * 2 * 0.5 + 1.10 BT * 0.5 (TorchSig's fit).
+    _, meta = capture(modulation_type="2gmsk")
+    bt = max(meta["fsk_bt"], 1 / 12)  # TorchSig floors BT by the filter span; 1/12 is the loosest floor
+    assert meta["fsk_modulation_index"] == 0.5
+    assert meta["fsk_gamma"] >= (0.55 + 0.65 * bt) + 0.55 * bt - 1e-9
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2, 3])
+def test_2fsk_samples_per_symbol_matches_the_waveform(seed):
+    # Check samples per symbol against the signal itself. In 2FSK the
+    # instantaneous frequency (the phase step between consecutive samples) is
+    # either positive or negative, flipping only at symbol boundaries. So the
+    # shortest run of same-sign frequency is one symbol long. TorchSig resamples
+    # to a fractional rate, so runs are whole numbers within a sample of the
+    # true (fractional) samples per symbol.
+    iq, meta = capture(modulation_type="2fsk", seed=seed)
+    inst_freq = np.angle(iq[1:] * np.conj(iq[:-1]))
+    flips = np.flatnonzero(np.diff(np.sign(inst_freq[100:-100])) != 0)
+    shortest_run = np.diff(flips).min()
+    assert abs(shortest_run - meta["samples_per_symbol"]) <= 1.0
